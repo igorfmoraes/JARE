@@ -1,0 +1,15 @@
+{
+  "name": "jare",
+  "private": true,
+  "description": "Development tooling for JARE. Not shipped in the app.",
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "scripts": {
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.16.0"
+  }
+}
