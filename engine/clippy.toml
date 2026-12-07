@@ -1,0 +1,4 @@
+excessive-nesting-threshold = 3
+too-many-lines-threshold = 40
+min-ident-chars-threshold = 1
+allow-unwrap-in-tests = true

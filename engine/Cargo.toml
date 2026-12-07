@@ -1,0 +1,27 @@
+[package]
+name = "jare-engine"
+version = "0.1.0"
+edition = "2024"
+license = "AGPL-3.0-only"
+description = "Image processing engine for JARE, driven by the GJS interface over standard input and output"
+repository = "https://github.com/igorfmoraes/JARE"
+publish = false
+
+[dependencies]
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+
+[lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+
+[lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+min_ident_chars = "warn"
+excessive_nesting = "warn"
+too_many_lines = "warn"
+unwrap_used = "warn"

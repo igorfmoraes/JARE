@@ -11,6 +11,7 @@ pkgdatadir = get_option('prefix') / get_option('datadir') / application_id
 gnome = import('gnome')
 i18n = import('i18n')
 
+subdir('engine')
 subdir('data')
 subdir('src')
 subdir('po')

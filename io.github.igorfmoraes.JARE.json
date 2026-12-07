@@ -3,6 +3,9 @@
     "runtime": "org.gnome.Platform",
     "runtime-version": "51",
     "sdk": "org.gnome.Sdk",
+    "sdk-extensions": [
+        "org.freedesktop.Sdk.Extension.rust-stable"
+    ],
     "command": "io.github.igorfmoraes.JARE",
     "finish-args": [
         "--share=ipc",
@@ -10,6 +13,13 @@
         "--socket=wayland",
         "--device=dri"
     ],
+    "build-options": {
+        "append-path": "/usr/lib/sdk/rust-stable/bin",
+        "env": {
+            "CARGO_HOME": "/run/build/jare/cargo",
+            "CARGO_NET_OFFLINE": "true"
+        }
+    },
     "cleanup": [
         "/include",
         "/lib/pkgconfig",
@@ -21,6 +31,9 @@
         {
             "name": "jare",
             "buildsystem": "meson",
+            "config-opts": [
+                "--buildtype=release"
+            ],
             "run-tests": true,
             "sources": [
                 {
@@ -33,9 +46,11 @@
                         "build-dir",
                         "repo",
                         "node_modules",
-                        "target"
+                        "target",
+                        "engine/target"
                     ]
-                }
+                },
+                "build-aux/cargo-sources.json"
             ]
         }
     ]
