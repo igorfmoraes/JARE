@@ -1,0 +1,25 @@
+#!@GJS@ -m
+
+import GLib from 'gi://GLib';
+import {exit, programArgs, programInvocationName} from 'system';
+
+imports.package.init({
+    name: '@PACKAGE_NAME@',
+    version: '@PACKAGE_VERSION@',
+    prefix: '@prefix@',
+    libdir: '@libdir@',
+    datadir: '@datadir@',
+});
+pkg.initGettext();
+
+// Running the application inside the import promise would block every later
+// promise job, so it is started from an idle callback once the module loads.
+const loop = new GLib.MainLoop(null, false);
+import('resource:///io/github/igorfmoraes/JARE/js/main.js').then(main => {
+    GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
+        loop.quit();
+        exit(main.main([programInvocationName, ...programArgs]));
+        return GLib.SOURCE_REMOVE;
+    });
+}).catch(logError);
+loop.run();

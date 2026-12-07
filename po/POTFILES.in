@@ -1,0 +1,4 @@
+data/io.github.igorfmoraes.JARE.desktop.in
+data/io.github.igorfmoraes.JARE.metainfo.xml.in
+src/application.js
+src/window.ui

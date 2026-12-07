@@ -1,0 +1,13 @@
+[Desktop Entry]
+Name=JARE
+GenericName=Photo Editor
+Comment=Quickly edit your photos 
+Exec=io.github.igorfmoraes.JARE %U
+Icon=io.github.igorfmoraes.JARE
+Terminal=false
+Type=Application
+Categories=Graphics;Photography;GTK;GNOME;
+Keywords=photo;picture;image;raw;edit;
+MimeType=image/jpeg;image/png;image/tiff;image/webp;
+StartupNotify=true
+DBusActivatable=false

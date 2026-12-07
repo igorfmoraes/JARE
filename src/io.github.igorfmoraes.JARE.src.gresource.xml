@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<gresources>
+  <gresource prefix="/io/github/igorfmoraes/JARE/js">
+    <file>main.js</file>
+    <file>application.js</file>
+    <file>window.js</file>
+  </gresource>
+  <gresource prefix="/io/github/igorfmoraes/JARE">
+    <file>window.ui</file>
+  </gresource>
+</gresources>

@@ -26,7 +26,7 @@ Early development. Nothing is usable yet.
 | Bridge | Line-delimited JSON commands over stdio, preview pixels through shared memory |
 | Build  | Meson, packaged with Flatpak                |
 
-App ID: `io.github.igorfm.JARE`
+App ID: `io.github.igorfmoraes.JARE`
 
 ## Development
 

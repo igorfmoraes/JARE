@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.igorfmoraes.JARE</id>
+  <name>JARE</name>
+  <summary>Quickly edit your photos </summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>AGPL-3.0-only</project_license>
+  <developer id="io.github.igorfmoraes">
+    <name translate="no">igorfmoraes</name>
+  </developer>
+  <description>
+    <p>
+      JARE (Just a Raw Editor) gives you the photo adjustments you actually reach for,
+      with real numeric values and without overbearing options.
+    </p>
+    <ul>
+      <li>Crop, rotate and flip</li>
+      <li>Light: exposure, contrast, highlights, shadows, whites and blacks</li>
+      <li>Color: temperature, tint, vibrance and saturation</li>
+      <li>Effects: texture, clarity, dehaze, vignette and grain</li>
+      <li>Detail: sharpening and noise reduction</li>
+    </ul>
+    <p>Your originals are never modified.</p>
+  </description>
+  <launchable type="desktop-id">io.github.igorfmoraes.JARE.desktop</launchable>
+  <url type="homepage">https://github.com/igorfmoraes/JARE</url>
+  <url type="bugtracker">https://github.com/igorfmoraes/JARE/issues</url>
+  <url type="vcs-browser">https://github.com/igorfmoraes/JARE</url>
+  <content_rating type="oars-1.1"/>
+  <requires>
+    <display_length compare="ge">360</display_length>
+  </requires>
+  <supports>
+    <control>keyboard</control>
+    <control>pointing</control>
+  </supports>
+  <releases>
+    <release version="0.1.0" date="2026-12-03">
+      <description>
+        <p>Initial development version.</p>
+      </description>
+    </release>
+  </releases>
+</component>
