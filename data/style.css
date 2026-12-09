@@ -7,6 +7,11 @@
   background-color: var(--shade-color);
 }
 
-.photo-area > picture {
-  margin: 24px;
+.zoom-controls {
+  border-radius: 999px;
+  padding: 4px;
+}
+
+.category-list button label {
+  font-weight: normal;
 }

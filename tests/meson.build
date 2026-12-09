@@ -19,3 +19,9 @@ test(
   depends: engine_executable,
   timeout: 60,
 )
+
+test(
+  'Viewport',
+  gjs,
+  args: ['-m', files('viewport-test.js')],
+)

@@ -11,6 +11,10 @@
     <file>image-file-types.js</file>
     <file>editing-session.js</file>
     <file>preview-frames.js</file>
+    <file>photo-view.js</file>
+    <file>viewport.js</file>
+    <file>adjustment-categories.js</file>
+    <file>adjustments-sidebar.js</file>
   </gresource>
   <gresource prefix="/io/github/igorfmoraes/JARE">
     <file>window.ui</file>

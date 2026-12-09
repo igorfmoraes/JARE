@@ -3,5 +3,10 @@
   <gresource prefix="/io/github/igorfmoraes/JARE">
     <file>style.css</file>
     <file preprocess="xml-stripblanks">icons/scalable/actions/image-x-generic-symbolic.svg</file>
+    <file preprocess="xml-stripblanks">icons/scalable/actions/crop-rotate-symbolic.svg</file>
+    <file preprocess="xml-stripblanks">icons/scalable/actions/sun-symbolic.svg</file>
+    <file preprocess="xml-stripblanks">icons/scalable/actions/color-symbolic.svg</file>
+    <file preprocess="xml-stripblanks">icons/scalable/actions/funnel-symbolic.svg</file>
+    <file preprocess="xml-stripblanks">icons/scalable/actions/sharpness-symbolic.svg</file>
   </gresource>
 </gresources>

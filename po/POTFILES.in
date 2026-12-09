@@ -1,6 +1,7 @@
 data/io.github.igorfmoraes.JARE.desktop.in
 data/io.github.igorfmoraes.JARE.gschema.xml
 data/io.github.igorfmoraes.JARE.metainfo.xml.in
+src/adjustment-categories.js
 src/application.js
 src/image-file-types.js
 src/window.js

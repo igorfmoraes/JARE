@@ -4,7 +4,9 @@ import Gio from 'gi://Gio';
 import GObject from 'gi://GObject';
 import Gtk from 'gi://Gtk';
 
+import './adjustments-sidebar.js';
 import {createImageFileFilter, isSupportedImage} from './image-file-types.js';
+import {PhotoView} from './photo-view.js';
 
 Gio._promisify(Gtk.FileDialog.prototype, 'open_multiple', 'open_multiple_finish');
 
@@ -17,9 +19,13 @@ const fallbackPreviewBounds = Object.freeze({widthPixels: 2560, heightPixels: 16
 export const Window = GObject.registerClass({
     GTypeName: 'JareWindow',
     Template: 'resource:///io/github/igorfmoraes/JARE/window.ui',
-    InternalChildren: ['toast_overlay', 'pages', 'empty_state', 'photo_area', 'photo', 'loading_spinner'],
+    InternalChildren: [
+        'toast_overlay', 'pages', 'empty_state', 'photo_area', 'loading_spinner', 'zoom_controls', 'zoom_level',
+    ],
 }, class Window extends Adw.ApplicationWindow {
     #editingSession;
+    #photoView;
+    #hasPhoto = false;
 
     /**
      * @param {object} properties - the window's GObject properties, plus:
@@ -29,8 +35,12 @@ export const Window = GObject.registerClass({
     constructor({editingSession, ...properties}) {
         super(properties);
         this.#editingSession = editingSession;
-        this.#editingSession.connect('preview-changed', (_session, preview) => this.#showPreview(preview));
+        this.#editingSession.connect('preview-changed', () => this.#showPhoto());
+        this.#photoView = new PhotoView({editingSession});
+        this._photo_area.child = this.#photoView;
+        this.#photoView.connect('notify::zoom-factor', () => this.#showZoomLevel());
         this.#addOpenAction();
+        this.#addZoomActions();
         this.#acceptDroppedFiles(this._empty_state);
         this.#acceptDroppedFiles(this._photo_area);
     }
@@ -65,15 +75,35 @@ export const Window = GObject.registerClass({
         }
     }
 
-    #showPreview(preview) {
-        this._photo.paintable = preview;
+    #showPhoto() {
+        this.#hasPhoto = true;
         this._loading_spinner.visible = false;
+        this._zoom_controls.visible = true;
         this._pages.visibleChildName = 'editor';
     }
 
     #showEmptyStateIfNothingOpen() {
-        if (this._photo.paintable === null) {
+        if (!this.#hasPhoto) {
             this._pages.visibleChildName = 'empty';
+        }
+    }
+
+    #showZoomLevel() {
+        this._zoom_level.label = _('%d%%').format(Math.round(this.#photoView.zoomFactor * 100));
+    }
+
+    #addZoomActions() {
+        const zoomActions = {
+            'zoom-in': () => this.#photoView.zoomIn(),
+            'zoom-out': () => this.#photoView.zoomOut(),
+            'zoom-to-fit': () => this.#photoView.zoomToFit(),
+            'zoom-to-original-size': () => this.#photoView.zoomToOriginalSize(),
+            'toggle-zoom': () => this.#photoView.toggleZoom(),
+        };
+        for (const [name, zoom] of Object.entries(zoomActions)) {
+            const action = new Gio.SimpleAction({name});
+            action.connect('activate', zoom);
+            this.add_action(action);
         }
     }
 

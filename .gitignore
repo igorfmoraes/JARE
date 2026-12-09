@@ -6,5 +6,6 @@
 /.flatpak/
 *.flatpak
 
+resources/
 /node_modules/
 /engine/target/

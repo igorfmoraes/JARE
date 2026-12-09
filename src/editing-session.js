@@ -9,10 +9,14 @@ import GObject from 'gi://GObject';
  * the image is opened again and the preview comes back by itself.
  *
  * Signals:
- * - `preview-changed` (texture): a new preview of the open image is ready.
+ * - `image-opened` (widthPixels, heightPixels): a different image is now open,
+ *   with this full size. Always followed by `preview-changed`.
+ * - `preview-changed` (texture): a new preview of the whole image is ready.
+ *   Previously rendered regions are out of date.
  */
 export const EditingSession = GObject.registerClass({
     Signals: {
+        'image-opened': {param_types: [GObject.TYPE_UINT, GObject.TYPE_UINT]},
         'preview-changed': {param_types: [Gdk.Texture.$gtype]},
     },
 }, class EditingSession extends GObject.Object {
@@ -49,7 +53,28 @@ export const EditingSession = GObject.registerClass({
     open(file, previewBounds) {
         this.#file = file;
         this.#previewBounds = previewBounds;
-        return this.#load();
+        return this.#load({isNewImage: true});
+    }
+
+    /**
+     * Renders one region of the open image in more detail than the preview,
+     * for a zoomed-in view. Never scaled up beyond the image's own pixels.
+     *
+     * @param {{leftPixels: number, topPixels: number, widthPixels: number, heightPixels: number}} region - the
+     *   part of the full-size image to render
+     * @param {{widthPixels: number, heightPixels: number}} bounds - the largest size worth rendering
+     * @returns {Promise<Gdk.Texture|null>} the region, or null if another image was opened meanwhile
+     * @throws {Error} when the engine cannot render it
+     */
+    async renderRegion(region, bounds) {
+        const loadNumber = this.#loadNumber;
+        const texture = await this.#render(bounds, {
+            x_pixels: region.leftPixels,
+            y_pixels: region.topPixels,
+            width_pixels: region.widthPixels,
+            height_pixels: region.heightPixels,
+        });
+        return loadNumber === this.#loadNumber ? texture : null;
     }
 
     /**
@@ -59,16 +84,19 @@ export const EditingSession = GObject.registerClass({
         this.#previewFrames.remove();
     }
 
-    async #load() {
+    async #load({isNewImage}) {
         const loadNumber = ++this.#loadNumber;
         const isCurrent = () => loadNumber === this.#loadNumber;
-        await this.#engine.request({command: 'open_image', path: this.#localPath()});
+        const image = await this.#engine.request({command: 'open_image', path: this.#localPath()});
         if (!isCurrent()) {
             return false;
         }
-        const preview = await this.#renderPreview();
+        const preview = await this.#render(this.#previewBounds, null);
         if (!isCurrent()) {
             return false;
+        }
+        if (isNewImage) {
+            this.emit('image-opened', image.width_pixels, image.height_pixels);
         }
         this.emit('preview-changed', preview);
         return true;
@@ -82,13 +110,14 @@ export const EditingSession = GObject.registerClass({
         return path;
     }
 
-    async #renderPreview() {
+    async #render(bounds, region) {
         const framePath = this.#previewFrames.nextFramePath();
         const frame = await this.#engine.request({
             command: 'render_preview',
-            max_width_pixels: this.#previewBounds.widthPixels,
-            max_height_pixels: this.#previewBounds.heightPixels,
+            max_width_pixels: bounds.widthPixels,
+            max_height_pixels: bounds.heightPixels,
             output_path: framePath,
+            region,
         });
         return this.#previewFrames.takeTexture(framePath, frame);
     }
@@ -98,7 +127,7 @@ export const EditingSession = GObject.registerClass({
             return;
         }
         try {
-            await this.#load();
+            await this.#load({isNewImage: false});
         } catch (reloadError) {
             logError(reloadError, 'Could not reopen the image after the engine restarted');
         }
