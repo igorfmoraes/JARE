@@ -44,6 +44,10 @@ class Application extends Adw.Application {
         this.#addAction('about', () => this.#presentAboutDialog());
         this.set_accels_for_action('window.close', ['<Control>w']);
         this.set_accels_for_action('win.open', ['<Control>o']);
+        this.set_accels_for_action('win.zoom-in', ['<Control>plus', '<Control>equal', '<Control>KP_Add']);
+        this.set_accels_for_action('win.zoom-out', ['<Control>minus', '<Control>KP_Subtract']);
+        this.set_accels_for_action('win.zoom-to-fit', ['<Control>0', '<Control>KP_0']);
+        this.set_accels_for_action('win.zoom-to-original-size', ['<Control>1', '<Control>KP_1']);
         this.#followColorSchemeSetting();
         this.#startEngine();
     }

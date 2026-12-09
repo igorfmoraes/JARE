@@ -9,7 +9,7 @@ use std::sync::mpsc::Receiver;
 use std::thread::{self, JoinHandle};
 
 use crate::photo::Photo;
-use crate::protocol::{Command, Failure, Reply, Request, Response};
+use crate::protocol::{Command, Failure, Region, Reply, Request, Response};
 use crate::responses::ResponseSink;
 
 /// The running background thread.
@@ -60,7 +60,8 @@ impl Worker {
                 max_width_pixels,
                 max_height_pixels,
                 output_path,
-            } => self.render_preview(max_width_pixels, max_height_pixels, &output_path),
+                region,
+            } => self.render_preview(region, (max_width_pixels, max_height_pixels), &output_path),
         };
         Response::from_result(request.id, result)
     }
@@ -79,8 +80,8 @@ impl Worker {
 
     fn render_preview(
         &self,
-        max_width_pixels: u32,
-        max_height_pixels: u32,
+        region: Option<Region>,
+        (max_width_pixels, max_height_pixels): (u32, u32),
         output_path: &Path,
     ) -> Result<Reply, Failure> {
         let photo = self
@@ -92,7 +93,9 @@ impl Worker {
                 "The preview must be at least one pixel wide and tall",
             ));
         }
-        let preview = photo.preview(max_width_pixels, max_height_pixels);
+        let preview = photo
+            .preview(region, max_width_pixels, max_height_pixels)
+            .map_err(Failure::new)?;
         fs::write(output_path, preview.as_raw()).map_err(|write_error| {
             Failure::new(format!(
                 "Could not write {}: {write_error}",
@@ -146,6 +149,7 @@ mod tests {
             max_width_pixels: 4,
             max_height_pixels: 4,
             output_path: frame_path.clone(),
+            region: None,
         })));
         let frame = fs::read(&frame_path).unwrap();
         fs::remove_file(image_path).unwrap();

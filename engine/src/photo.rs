@@ -5,6 +5,8 @@ use std::path::Path;
 use image::imageops::{self, FilterType};
 use image::{DynamicImage, ImageDecoder, ImageReader, ImageResult, RgbaImage};
 
+use crate::protocol::Region;
+
 /// A decoded image, turned upright according to its EXIF orientation.
 pub struct Photo {
     pixels: RgbaImage,
@@ -40,23 +42,66 @@ impl Photo {
         self.pixels.height()
     }
 
-    /// Scales the image down to fit within the given size, keeping its proportions.
-    /// An image that already fits is returned at full size, never scaled up.
-    #[must_use]
-    pub fn preview(&self, max_width_pixels: u32, max_height_pixels: u32) -> RgbaImage {
+    /// Cuts out `region`, or takes the whole image when it is `None`, and scales
+    /// it down to fit within the given size, keeping its proportions. A region
+    /// that already fits is returned at full size, never scaled up.
+    ///
+    /// # Errors
+    ///
+    /// Returns a description of the problem when the region is empty or does not
+    /// lie entirely inside the image.
+    pub fn preview(
+        &self,
+        region: Option<Region>,
+        max_width_pixels: u32,
+        max_height_pixels: u32,
+    ) -> Result<RgbaImage, String> {
+        let region = region.unwrap_or_else(|| self.whole());
+        if !self.contains(region) {
+            return Err(format!(
+                "The region {region:?} is not inside the {}×{} image",
+                self.width_pixels(),
+                self.height_pixels()
+            ));
+        }
+        let source = imageops::crop_imm(
+            &self.pixels,
+            region.x_pixels,
+            region.y_pixels,
+            region.width_pixels,
+            region.height_pixels,
+        );
         let (width_pixels, height_pixels) = fit_within(
-            (self.width_pixels(), self.height_pixels()),
+            (region.width_pixels, region.height_pixels),
             (max_width_pixels, max_height_pixels),
         );
-        if (width_pixels, height_pixels) == self.pixels.dimensions() {
-            return self.pixels.clone();
+        if (width_pixels, height_pixels) == (region.width_pixels, region.height_pixels) {
+            return Ok(source.to_image());
         }
-        imageops::resize(
-            &self.pixels,
+        Ok(imageops::resize(
+            &*source,
             width_pixels,
             height_pixels,
             FilterType::Triangle,
-        )
+        ))
+    }
+
+    fn whole(&self) -> Region {
+        Region {
+            x_pixels: 0,
+            y_pixels: 0,
+            width_pixels: self.width_pixels(),
+            height_pixels: self.height_pixels(),
+        }
+    }
+
+    fn contains(&self, region: Region) -> bool {
+        let right_edge = u64::from(region.x_pixels) + u64::from(region.width_pixels);
+        let bottom_edge = u64::from(region.y_pixels) + u64::from(region.height_pixels);
+        region.width_pixels > 0
+            && region.height_pixels > 0
+            && right_edge <= u64::from(self.width_pixels())
+            && bottom_edge <= u64::from(self.height_pixels())
     }
 }
 
@@ -113,10 +158,57 @@ mod tests {
         assert_eq!(fit_within((10_000, 1), (100, 100)), (100, 1));
     }
 
+    fn red_left_blue_right(column: u32, _row: u32) -> image::Rgba<u8> {
+        if column < 4 {
+            image::Rgba([255, 0, 0, 255])
+        } else {
+            image::Rgba([0, 0, 255, 255])
+        }
+    }
+
+    fn two_halves() -> Photo {
+        Photo::from_pixels(RgbaImage::from_fn(8, 4, red_left_blue_right))
+    }
+
+    #[test]
+    fn a_region_is_rendered_at_full_size() {
+        let region = Region {
+            x_pixels: 4,
+            y_pixels: 1,
+            width_pixels: 2,
+            height_pixels: 2,
+        };
+        let preview = two_halves().preview(Some(region), 100, 100).unwrap();
+        assert_eq!(preview.dimensions(), (2, 2));
+        assert_eq!(preview.get_pixel(0, 0), &image::Rgba([0, 0, 255, 255]));
+    }
+
+    #[test]
+    fn a_region_outside_the_image_is_refused() {
+        let region = Region {
+            x_pixels: 6,
+            y_pixels: 0,
+            width_pixels: 4,
+            height_pixels: 4,
+        };
+        assert!(two_halves().preview(Some(region), 100, 100).is_err());
+    }
+
+    #[test]
+    fn an_empty_region_is_refused() {
+        let region = Region {
+            x_pixels: 0,
+            y_pixels: 0,
+            width_pixels: 0,
+            height_pixels: 4,
+        };
+        assert!(two_halves().preview(Some(region), 100, 100).is_err());
+    }
+
     #[test]
     fn preview_scales_the_pixels() {
         let photo = Photo::from_pixels(RgbaImage::from_pixel(8, 4, image::Rgba([255, 0, 0, 255])));
-        let preview = photo.preview(4, 4);
+        let preview = photo.preview(None, 4, 4).unwrap();
         assert_eq!(preview.dimensions(), (4, 2));
         assert_eq!(preview.get_pixel(0, 0), &image::Rgba([255, 0, 0, 255]));
     }

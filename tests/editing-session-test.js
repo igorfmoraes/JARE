@@ -75,6 +75,21 @@ test('opening an image shows a preview scaled to fit the bounds', () => withSess
     assert(samePixel(firstPixel(preview), red), `the first pixel is ${firstPixel(preview)}`);
 }));
 
+test('opening an image announces its full size first', () => withSession(async ({session}) => {
+    const imageOpened = waitForSignal(session, 'image-opened');
+    await session.open(createImage('red-40x30.png', 40, 30, red), {widthPixels: 4, heightPixels: 4});
+    const [widthPixels, heightPixels] = await imageOpened;
+    assert(widthPixels === 40 && heightPixels === 30, `announced ${widthPixels}×${heightPixels}`);
+}));
+
+test('a region is rendered with the image\'s own pixels', () => withSession(async ({session}) => {
+    await session.open(createImage('blue-40x30.png', 40, 30, blue), {widthPixels: 4, heightPixels: 4});
+    const region = {leftPixels: 10, topPixels: 5, widthPixels: 8, heightPixels: 6};
+    const detail = await session.renderRegion(region, {widthPixels: 100, heightPixels: 100});
+    assert(detail.get_width() === 8 && detail.get_height() === 6, `the region is ${detail.get_width()}×${detail.get_height()}`);
+    assert(samePixel(firstPixel(detail), blue), `the first pixel is ${firstPixel(detail)}`);
+}));
+
 test('frame files are deleted as soon as they are shown', () => withSession(async ({previewFrames, session}) => {
     const framesDirectoryPath = GLib.path_get_dirname(previewFrames.nextFramePath());
     await session.open(createImage('blue-2x2.png', 2, 2, blue), {widthPixels: 10, heightPixels: 10});

@@ -11,6 +11,9 @@
 //! {"id": 2, "result": {"reply": "image_opened", "width_pixels": 6000, "height_pixels": 4000}}
 //! {"id": 3, "command": "render_preview", "max_width_pixels": 2560, "max_height_pixels": 1440,
 //!  "output_path": "/tmp/jare-previews-1/frame-3.rgba"}
+//! {"id": 4, "command": "render_preview", "max_width_pixels": 800, "max_height_pixels": 600,
+//!  "output_path": "/tmp/jare-previews-1/frame-4.rgba",
+//!  "region": {"x_pixels": 1200, "y_pixels": 900, "width_pixels": 800, "height_pixels": 600}}
 //! {"id": 3, "result": {"reply": "preview_rendered", "width_pixels": 2160, "height_pixels": 1440,
 //!  "stride_bytes": 8640}}
 //! ```
@@ -41,8 +44,9 @@ pub enum Command {
         /// The image file to open.
         path: PathBuf,
     },
-    /// Renders the open image, scaled down to fit the given size, and writes it
-    /// to `output_path` as rows of 8-bit RGBA pixels with no header.
+    /// Renders the open image, or one region of it, scaled down to fit the given
+    /// size, and writes it to `output_path` as rows of 8-bit RGBA pixels with no
+    /// header. A region is never scaled up, so zoomed-in views get real pixels.
     RenderPreview {
         /// The widest the preview may be.
         max_width_pixels: u32,
@@ -50,7 +54,27 @@ pub enum Command {
         max_height_pixels: u32,
         /// Where to write the pixels. The interface owns the file from then on.
         output_path: PathBuf,
+        /// The part of the full-size image to render. The whole image when absent.
+        #[serde(default)]
+        region: Option<Region>,
     },
+}
+
+/// A rectangle of the full-size, upright image.
+#[derive(Debug, Deserialize, PartialEq, Eq, Clone, Copy)]
+#[allow(
+    clippy::struct_field_names,
+    reason = "JARE names carry their unit, and every field here is measured in pixels"
+)]
+pub struct Region {
+    /// The distance from the left edge of the image.
+    pub x_pixels: u32,
+    /// The distance from the top edge of the image.
+    pub y_pixels: u32,
+    /// The width of the rectangle.
+    pub width_pixels: u32,
+    /// The height of the rectangle.
+    pub height_pixels: u32,
 }
 
 /// The engine's answer to one [`Request`].
@@ -246,6 +270,7 @@ mod tests {
                     max_width_pixels: 640,
                     max_height_pixels: 480,
                     output_path: PathBuf::from("/tmp/frame.rgba"),
+                    region: None,
                 }
             })
         );
