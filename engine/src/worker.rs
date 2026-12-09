@@ -9,8 +9,10 @@ use std::sync::mpsc::Receiver;
 use std::thread::{self, JoinHandle};
 
 use crate::photo::Photo;
-use crate::protocol::{Command, Failure, Region, Reply, Request, Response};
+use crate::protocol::{Command, Failure, PreviewRequest, Reply, Request, Response};
 use crate::responses::ResponseSink;
+use crate::scaled_previews::ScaledPreviews;
+use crate::tone_curve::ToneCurve;
 
 /// The running background thread.
 pub struct WorkerThread {
@@ -42,6 +44,7 @@ impl WorkerThread {
 #[derive(Default)]
 struct Worker {
     photo: Option<Photo>,
+    scaled_previews: ScaledPreviews,
 }
 
 impl Worker {
@@ -56,12 +59,7 @@ impl Worker {
         let result = match request.command {
             Command::Ping => Ok(Reply::pong()),
             Command::OpenImage { path } => self.open_image(&path),
-            Command::RenderPreview {
-                max_width_pixels,
-                max_height_pixels,
-                output_path,
-                region,
-            } => self.render_preview(region, (max_width_pixels, max_height_pixels), &output_path),
+            Command::RenderPreview(preview_request) => self.render_preview(&preview_request),
         };
         Response::from_result(request.id, result)
     }
@@ -75,27 +73,27 @@ impl Worker {
             height_pixels: photo.height_pixels(),
         };
         self.photo = Some(photo);
+        self.scaled_previews.clear();
         Ok(reply)
     }
 
-    fn render_preview(
-        &self,
-        region: Option<Region>,
-        (max_width_pixels, max_height_pixels): (u32, u32),
-        output_path: &Path,
-    ) -> Result<Reply, Failure> {
+    fn render_preview(&mut self, request: &PreviewRequest) -> Result<Reply, Failure> {
         let photo = self
             .photo
             .as_ref()
             .ok_or_else(|| Failure::new("No image is open"))?;
-        if max_width_pixels == 0 || max_height_pixels == 0 {
+        if request.max_width_pixels == 0 || request.max_height_pixels == 0 {
             return Err(Failure::new(
                 "The preview must be at least one pixel wide and tall",
             ));
         }
-        let preview = photo
-            .preview(region, max_width_pixels, max_height_pixels)
+        let bounds_pixels = (request.max_width_pixels, request.max_height_pixels);
+        let mut preview = self
+            .scaled_previews
+            .get(photo, request.region, bounds_pixels)
             .map_err(Failure::new)?;
+        ToneCurve::new(&request.adjustments).apply(&mut preview);
+        let output_path = &request.output_path;
         fs::write(output_path, preview.as_raw()).map_err(|write_error| {
             Failure::new(format!(
                 "Could not write {}: {write_error}",
@@ -145,12 +143,15 @@ mod tests {
         let opened = reply(worker.handle(request(Command::OpenImage {
             path: image_path.clone(),
         })));
-        let rendered = reply(worker.handle(request(Command::RenderPreview {
-            max_width_pixels: 4,
-            max_height_pixels: 4,
-            output_path: frame_path.clone(),
-            region: None,
-        })));
+        let rendered = reply(
+            worker.handle(request(Command::RenderPreview(PreviewRequest {
+                max_width_pixels: 4,
+                max_height_pixels: 4,
+                output_path: frame_path.clone(),
+                region: None,
+                adjustments: crate::adjustments::Adjustments::default(),
+            }))),
+        );
         let frame = fs::read(&frame_path).unwrap();
         fs::remove_file(image_path).unwrap();
         fs::remove_file(frame_path).unwrap();

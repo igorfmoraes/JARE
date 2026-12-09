@@ -13,7 +13,8 @@
 //!  "output_path": "/tmp/jare-previews-1/frame-3.rgba"}
 //! {"id": 4, "command": "render_preview", "max_width_pixels": 800, "max_height_pixels": 600,
 //!  "output_path": "/tmp/jare-previews-1/frame-4.rgba",
-//!  "region": {"x_pixels": 1200, "y_pixels": 900, "width_pixels": 800, "height_pixels": 600}}
+//!  "region": {"x_pixels": 1200, "y_pixels": 900, "width_pixels": 800, "height_pixels": 600},
+//!  "adjustments": {"exposure": 0.5, "contrast": 20}}
 //! {"id": 3, "result": {"reply": "preview_rendered", "width_pixels": 2160, "height_pixels": 1440,
 //!  "stride_bytes": 8640}}
 //! ```
@@ -22,8 +23,10 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
+use crate::adjustments::Adjustments;
+
 /// A command sent by the interface, tagged with an identifier chosen by the sender.
-#[derive(Debug, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Deserialize, PartialEq)]
 pub struct Request {
     /// Copied into the matching [`Response`] so the sender can pair them.
     pub id: u64,
@@ -33,7 +36,7 @@ pub struct Request {
 }
 
 /// Everything the engine knows how to do.
-#[derive(Debug, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Deserialize, PartialEq)]
 #[serde(tag = "command", rename_all = "snake_case")]
 pub enum Command {
     /// Checks that the engine is alive and responsive. Answered right away, even
@@ -44,20 +47,27 @@ pub enum Command {
         /// The image file to open.
         path: PathBuf,
     },
-    /// Renders the open image, or one region of it, scaled down to fit the given
-    /// size, and writes it to `output_path` as rows of 8-bit RGBA pixels with no
-    /// header. A region is never scaled up, so zoomed-in views get real pixels.
-    RenderPreview {
-        /// The widest the preview may be.
-        max_width_pixels: u32,
-        /// The tallest the preview may be.
-        max_height_pixels: u32,
-        /// Where to write the pixels. The interface owns the file from then on.
-        output_path: PathBuf,
-        /// The part of the full-size image to render. The whole image when absent.
-        #[serde(default)]
-        region: Option<Region>,
-    },
+    /// Renders the open image with adjustments applied. See [`PreviewRequest`].
+    RenderPreview(PreviewRequest),
+}
+
+/// Renders the open image, or one region of it, scaled down to fit the given
+/// size, and writes it to `output_path` as rows of 8-bit RGBA pixels with no
+/// header. A region is never scaled up, so zoomed-in views get real pixels.
+#[derive(Debug, Deserialize, PartialEq)]
+pub struct PreviewRequest {
+    /// The widest the preview may be.
+    pub max_width_pixels: u32,
+    /// The tallest the preview may be.
+    pub max_height_pixels: u32,
+    /// Where to write the pixels. The interface owns the file from then on.
+    pub output_path: PathBuf,
+    /// The part of the full-size image to render. The whole image when absent.
+    #[serde(default)]
+    pub region: Option<Region>,
+    /// The edits to apply. None when absent.
+    #[serde(default)]
+    pub adjustments: Adjustments,
 }
 
 /// A rectangle of the full-size, upright image.
@@ -266,13 +276,35 @@ mod tests {
             request,
             Ok(Request {
                 id: 4,
-                command: Command::RenderPreview {
+                command: Command::RenderPreview(PreviewRequest {
                     max_width_pixels: 640,
                     max_height_pixels: 480,
                     output_path: PathBuf::from("/tmp/frame.rgba"),
                     region: None,
-                }
+                    adjustments: Adjustments::default(),
+                })
             })
+        );
+    }
+
+    #[test]
+    fn reads_known_adjustments_and_ignores_the_others() {
+        let request = Request::parse(
+            r#"{"id": 5, "command": "render_preview", "max_width_pixels": 1,
+                "max_height_pixels": 1, "output_path": "/tmp/frame.rgba",
+                "adjustments": {"exposure": -1.5, "shadows": 40, "grain_size": 25}}"#,
+        )
+        .unwrap();
+        let Command::RenderPreview(preview) = request.command else {
+            panic!("not a render_preview command");
+        };
+        assert_eq!(
+            preview.adjustments,
+            Adjustments {
+                exposure: -1.5,
+                shadows: 40.0,
+                ..Adjustments::default()
+            }
         );
     }
 

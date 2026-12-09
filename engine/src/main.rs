@@ -5,10 +5,13 @@
 //! output. Diagnostics go to standard error. See [`protocol`] for the messages
 //! and [`session`] for how they are scheduled.
 
+mod adjustments;
 mod photo;
 mod protocol;
 mod responses;
+mod scaled_previews;
 mod session;
+mod tone_curve;
 mod worker;
 
 use std::io;

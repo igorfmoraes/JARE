@@ -3,6 +3,8 @@ import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import {programArgs} from 'system';
 
+import './untranslated.js';
+import {AdjustmentValues} from '../src/adjustment-values.js';
 import {EditingSession} from '../src/editing-session.js';
 import {Engine} from '../src/engine.js';
 import {EngineError} from '../src/engine-errors.js';
@@ -13,6 +15,7 @@ const [engineExecutablePath] = programArgs;
 const imageDirectoryPath = GLib.Dir.make_tmp('jare-test-images-XXXXXX');
 const red = [255, 0, 0, 255];
 const blue = [0, 0, 255, 255];
+const grey = [100, 100, 100, 255];
 
 function createImage(name, widthPixels, heightPixels, color) {
     const pixels = new Uint8Array(widthPixels * heightPixels * 4);
@@ -54,10 +57,11 @@ function directoryIsEmpty(path) {
 async function withSession(body) {
     const engine = new Engine({commandLine: [engineExecutablePath]});
     const previewFrames = new PreviewFrames();
-    const session = new EditingSession({engine, previewFrames});
+    const adjustmentValues = new AdjustmentValues();
+    const session = new EditingSession({engine, previewFrames, adjustmentValues});
     engine.start();
     try {
-        await body({engine, previewFrames, session});
+        await body({engine, previewFrames, session, adjustmentValues});
     } finally {
         engine.stop();
         session.close();
@@ -131,6 +135,40 @@ test('the preview comes back after the engine restarts', () => withSession(async
     engine.emit('restarted');
     const [preview] = await previewChanged;
     assert(preview.get_width() === 5, `the preview is ${preview.get_width()} wide`);
+}));
+
+test('changing an adjustment renders a new preview with it applied', () => withSession(async ({session, adjustmentValues}) => {
+    await session.open(createImage('grey-4x4.png', 4, 4, grey), {widthPixels: 10, heightPixels: 10});
+    const previewChanged = waitForSignal(session, 'preview-changed');
+    adjustmentValues.set('exposure', 1);
+    const [preview] = await previewChanged;
+    const [redLevel] = firstPixel(preview);
+    assert(redLevel > 130, `one stop brighter gave a level of ${redLevel}`);
+}));
+
+test('quick changes are rendered once, with the latest values', () => withSession(async ({session, adjustmentValues}) => {
+    await session.open(createImage('grey-6x6.png', 6, 6, grey), {widthPixels: 10, heightPixels: 10});
+    const levels = [];
+    session.connect('preview-changed', (_session, preview) => levels.push(firstPixel(preview)[0]));
+    for (let exposure = 0.1; exposure <= 2; exposure += 0.1) {
+        adjustmentValues.set('exposure', exposure);
+    }
+    adjustmentValues.set('exposure', -2);
+    while (levels.length < 2) {
+        await waitForSignal(session, 'preview-changed');
+    }
+    assert(levels.length === 2, `rendered ${levels.length} previews for 21 changes`);
+    assert(levels[1] < grey[0], `the last preview has a level of ${levels[1]}, not darker than ${grey[0]}`);
+}));
+
+test('opening an image resets the adjustments', () => withSession(async ({session, adjustmentValues}) => {
+    await session.open(createImage('grey-3x3.png', 3, 3, grey), {widthPixels: 10, heightPixels: 10});
+    adjustmentValues.set('contrast', 40);
+    const previewChanged = waitForSignal(session, 'preview-changed');
+    await session.open(createImage('grey-2x2.png', 2, 2, grey), {widthPixels: 10, heightPixels: 10});
+    const [preview] = await previewChanged;
+    assert(adjustmentValues.get('contrast') === 0, `contrast is ${adjustmentValues.get('contrast')}`);
+    assert(samePixel(firstPixel(preview), grey), `the new image shows ${firstPixel(preview)}`);
 }));
 
 test('closing removes the preview directory', () => {

@@ -33,12 +33,11 @@ export const Window = GObject.registerClass({
      * @param {import('./editing-session.js').EditingSession} properties.editingSession - the
      *   image being edited, whose previews this window shows
      * @param {import('./adjustment-values.js').AdjustmentValues} properties.adjustmentValues - the
-     *   adjustments of that image, reset whenever another image is opened
+     *   adjustments of that image, which the sidebar shows and changes
      */
     constructor({editingSession, adjustmentValues, ...properties}) {
         super(properties);
         this.#editingSession = editingSession;
-        this.#editingSession.connect('image-opened', () => adjustmentValues.resetAll());
         this.#editingSession.connect('preview-changed', () => this.#showPhoto());
         this._editor.append(new AdjustmentsSidebar({adjustmentValues}));
         this.#photoView = new PhotoView({editingSession});

@@ -81,6 +81,7 @@ export const AdjustmentRow = GObject.registerClass({
         const text = formatAdjustmentValue(this.#definition, value);
         this.#valueLabel.label = text;
         this.#scale.update_property([Gtk.AccessibleProperty.VALUE_TEXT], [text]);
+        this.#scale.hasOrigin = value >= 0;
         if (this.#scale.get_value() !== value) {
             this.#scale.set_value(value);
         }

@@ -19,8 +19,8 @@ import {PreviewFrames} from './preview-frames.js';
 export function main(commandLineArguments) {
     const engine = new Engine({commandLine: [engineExecutablePath]});
     const settings = new Gio.Settings({schemaId: pkg.name});
-    const editingSession = new EditingSession({engine, previewFrames: new PreviewFrames()});
     const adjustmentValues = new AdjustmentValues();
+    const editingSession = new EditingSession({engine, previewFrames: new PreviewFrames(), adjustmentValues});
     const application = new Application({engine, settings, editingSession, adjustmentValues});
     return application.run(commandLineArguments);
 }

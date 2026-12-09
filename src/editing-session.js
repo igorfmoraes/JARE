@@ -8,6 +8,10 @@ import GObject from 'gi://GObject';
  * how large previews should be, so that when the engine restarts after a crash
  * the image is opened again and the preview comes back by itself.
  *
+ * Every render applies the current adjustments. When one changes, the preview
+ * is rendered again. Only one such render runs at a time, and the next one uses
+ * whatever the values are by then, so dragging a slider never piles up work.
+ *
  * Signals:
  * - `image-opened` (widthPixels, heightPixels): a different image is now open,
  *   with this full size. Always followed by `preview-changed`.
@@ -25,18 +29,26 @@ export const EditingSession = GObject.registerClass({
     #file = null;
     #previewBounds = null;
     #loadNumber = 0;
+    #adjustmentValues;
+    #isLoading = false;
+    #isRefreshing = false;
+    #wantsRefresh = false;
 
     /**
      * @param {object} dependencies - the services the session works with
      * @param {import('./engine.js').Engine} dependencies.engine - decodes and renders the image
      * @param {import('./preview-frames.js').PreviewFrames} dependencies.previewFrames - where
      *   rendered previews are exchanged
+     * @param {import('./adjustment-values.js').AdjustmentValues} dependencies.adjustmentValues - the
+     *   edits applied to every render, reset whenever an image is opened
      */
-    constructor({engine, previewFrames}) {
+    constructor({engine, previewFrames, adjustmentValues}) {
         super();
         this.#engine = engine;
         this.#previewFrames = previewFrames;
+        this.#adjustmentValues = adjustmentValues;
         this.#engine.connect('restarted', () => this.#reloadAfterRestart());
+        this.#adjustmentValues.connect('changed', () => this.#refreshPreview());
     }
 
     /**
@@ -53,7 +65,9 @@ export const EditingSession = GObject.registerClass({
     open(file, previewBounds) {
         this.#file = file;
         this.#previewBounds = previewBounds;
-        return this.#load({isNewImage: true});
+        const loading = this.#load({isNewImage: true});
+        this.#adjustmentValues.resetAll();
+        return loading;
     }
 
     /**
@@ -86,11 +100,21 @@ export const EditingSession = GObject.registerClass({
 
     async #load({isNewImage}) {
         const loadNumber = ++this.#loadNumber;
+        this.#isLoading = true;
+        try {
+            return await this.#openAndRender(loadNumber, isNewImage);
+        } finally {
+            this.#finishLoading(loadNumber);
+        }
+    }
+
+    async #openAndRender(loadNumber, isNewImage) {
         const isCurrent = () => loadNumber === this.#loadNumber;
         const image = await this.#engine.request({command: 'open_image', path: this.#localPath()});
         if (!isCurrent()) {
             return false;
         }
+        this.#wantsRefresh = false;
         const preview = await this.#render(this.#previewBounds, null);
         if (!isCurrent()) {
             return false;
@@ -100,6 +124,45 @@ export const EditingSession = GObject.registerClass({
         }
         this.emit('preview-changed', preview);
         return true;
+    }
+
+    #finishLoading(loadNumber) {
+        if (loadNumber !== this.#loadNumber) {
+            return;
+        }
+        this.#isLoading = false;
+        if (this.#wantsRefresh) {
+            this.#refreshPreview();
+        }
+    }
+
+    #refreshPreview() {
+        this.#wantsRefresh = true;
+        if (this.#file === null || this.#isLoading || this.#isRefreshing) {
+            return;
+        }
+        this.#renderLatestPreviews();
+    }
+
+    async #renderLatestPreviews() {
+        this.#isRefreshing = true;
+        while (this.#wantsRefresh && !this.#isLoading) {
+            this.#wantsRefresh = false;
+            await this.#renderPreviewIfStillCurrent();
+        }
+        this.#isRefreshing = false;
+    }
+
+    async #renderPreviewIfStillCurrent() {
+        const loadNumber = this.#loadNumber;
+        try {
+            const preview = await this.#render(this.#previewBounds, null);
+            if (loadNumber === this.#loadNumber) {
+                this.emit('preview-changed', preview);
+            }
+        } catch (renderError) {
+            logError(renderError, 'Could not render the adjusted preview');
+        }
     }
 
     #localPath() {
@@ -118,6 +181,7 @@ export const EditingSession = GObject.registerClass({
             max_height_pixels: bounds.heightPixels,
             output_path: framePath,
             region,
+            adjustments: this.#adjustmentValues.toObject(),
         });
         return this.#previewFrames.takeTexture(framePath, frame);
     }
