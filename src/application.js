@@ -10,12 +10,20 @@ const websiteUrl = 'https://github.com/igorfmoraes/JARE';
 
 export const Application = GObject.registerClass(
 class Application extends Adw.Application {
-    constructor() {
+    #engine;
+
+    /**
+     * @param {object} dependencies - the services the application runs on
+     * @param {import('./engine.js').Engine} dependencies.engine - the image processing
+     *   engine, started with the application and stopped when it quits
+     */
+    constructor({engine}) {
         super({
             applicationId: pkg.name,
             flags: Gio.ApplicationFlags.DEFAULT_FLAGS,
             resourceBasePath: '/io/github/igorfmoraes/JARE',
         });
+        this.#engine = engine;
     }
 
     vfunc_startup() {
@@ -23,11 +31,27 @@ class Application extends Adw.Application {
         this.#addAction('quit', () => this.quit(), ['<Control>q']);
         this.#addAction('about', () => this.#presentAboutDialog());
         this.set_accels_for_action('window.close', ['<Control>w']);
+        this.#startEngine();
+    }
+
+    vfunc_shutdown() {
+        this.#engine.stop();
+        super.vfunc_shutdown();
     }
 
     vfunc_activate() {
         const window = this.activeWindow ?? new Window({application: this});
         window.present();
+    }
+
+    async #startEngine() {
+        this.#engine.start();
+        try {
+            const engineVersion = await this.#engine.ping();
+            console.debug(`Engine ${engineVersion} is running`);
+        } catch (pingError) {
+            logError(pingError, 'The engine did not answer');
+        }
     }
 
     /**

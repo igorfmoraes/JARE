@@ -1,6 +1,16 @@
+configuration_module = configure_file(
+  input: 'config.js.in',
+  output: 'config.js',
+  configuration: {
+    'ENGINE_EXECUTABLE_PATH': get_option('prefix') / get_option('libexecdir') / 'jare-engine',
+  },
+)
+
 gnome.compile_resources(
   application_id + '.src',
   application_id + '.src.gresource.xml',
+  source_dir: meson.current_build_dir(),
+  dependencies: configuration_module,
   gresource_bundle: true,
   install: true,
   install_dir: pkgdatadir,

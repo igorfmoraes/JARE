@@ -4,6 +4,10 @@
     <file>main.js</file>
     <file>application.js</file>
     <file>window.js</file>
+    <file>config.js</file>
+    <file>engine.js</file>
+    <file>engine-connection.js</file>
+    <file>engine-errors.js</file>
   </gresource>
   <gresource prefix="/io/github/igorfmoraes/JARE">
     <file>window.ui</file>
