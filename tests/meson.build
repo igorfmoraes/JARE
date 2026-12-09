@@ -25,3 +25,10 @@ test(
   gjs,
   args: ['-m', files('viewport-test.js')],
 )
+
+test(
+  'Adjustments',
+  gjs,
+  args: ['-m', files('adjustments-test.js')],
+  env: ['LC_ALL=C.UTF-8'],
+)

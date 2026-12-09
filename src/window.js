@@ -4,7 +4,7 @@ import Gio from 'gi://Gio';
 import GObject from 'gi://GObject';
 import Gtk from 'gi://Gtk';
 
-import './adjustments-sidebar.js';
+import {AdjustmentsSidebar} from './adjustments-sidebar.js';
 import {createImageFileFilter, isSupportedImage} from './image-file-types.js';
 import {PhotoView} from './photo-view.js';
 
@@ -20,7 +20,8 @@ export const Window = GObject.registerClass({
     GTypeName: 'JareWindow',
     Template: 'resource:///io/github/igorfmoraes/JARE/window.ui',
     InternalChildren: [
-        'toast_overlay', 'pages', 'empty_state', 'photo_area', 'loading_spinner', 'zoom_controls', 'zoom_level',
+        'toast_overlay', 'pages', 'empty_state', 'editor', 'photo_area', 'loading_spinner', 'zoom_controls',
+        'zoom_level',
     ],
 }, class Window extends Adw.ApplicationWindow {
     #editingSession;
@@ -31,11 +32,15 @@ export const Window = GObject.registerClass({
      * @param {object} properties - the window's GObject properties, plus:
      * @param {import('./editing-session.js').EditingSession} properties.editingSession - the
      *   image being edited, whose previews this window shows
+     * @param {import('./adjustment-values.js').AdjustmentValues} properties.adjustmentValues - the
+     *   adjustments of that image, reset whenever another image is opened
      */
-    constructor({editingSession, ...properties}) {
+    constructor({editingSession, adjustmentValues, ...properties}) {
         super(properties);
         this.#editingSession = editingSession;
+        this.#editingSession.connect('image-opened', () => adjustmentValues.resetAll());
         this.#editingSession.connect('preview-changed', () => this.#showPhoto());
+        this._editor.append(new AdjustmentsSidebar({adjustmentValues}));
         this.#photoView = new PhotoView({editingSession});
         this._photo_area.child = this.#photoView;
         this.#photoView.connect('notify::zoom-factor', () => this.#showZoomLevel());

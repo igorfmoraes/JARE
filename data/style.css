@@ -15,3 +15,8 @@
 .category-list button label {
   font-weight: normal;
 }
+
+/* Line the slider's track up with the title above it, as in a compact list. */
+.adjustment-row scale {
+  padding: 6px 0;
+}

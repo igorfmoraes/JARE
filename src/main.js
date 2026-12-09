@@ -3,6 +3,7 @@ import 'gi://Gtk?version=4.0';
 import 'gi://Adw?version=1';
 import Gio from 'gi://Gio';
 
+import {AdjustmentValues} from './adjustment-values.js';
 import {Application} from './application.js';
 import {engineExecutablePath} from './config.js';
 import {EditingSession} from './editing-session.js';
@@ -19,6 +20,7 @@ export function main(commandLineArguments) {
     const engine = new Engine({commandLine: [engineExecutablePath]});
     const settings = new Gio.Settings({schemaId: pkg.name});
     const editingSession = new EditingSession({engine, previewFrames: new PreviewFrames()});
-    const application = new Application({engine, settings, editingSession});
+    const adjustmentValues = new AdjustmentValues();
+    const application = new Application({engine, settings, editingSession, adjustmentValues});
     return application.run(commandLineArguments);
 }

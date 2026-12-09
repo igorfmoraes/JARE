@@ -18,6 +18,7 @@ class Application extends Adw.Application {
     #engine;
     #settings;
     #editingSession;
+    #adjustmentValues;
 
     /**
      * @param {object} dependencies - the services the application runs on
@@ -26,8 +27,10 @@ class Application extends Adw.Application {
      * @param {Gio.Settings} dependencies.settings - the user's preferences
      * @param {import('./editing-session.js').EditingSession} dependencies.editingSession - the
      *   image being edited, closed when the application quits
+     * @param {import('./adjustment-values.js').AdjustmentValues} dependencies.adjustmentValues - the
+     *   adjustments of that image
      */
-    constructor({engine, settings, editingSession}) {
+    constructor({engine, settings, editingSession, adjustmentValues}) {
         super({
             applicationId: pkg.name,
             flags: Gio.ApplicationFlags.HANDLES_OPEN,
@@ -36,6 +39,7 @@ class Application extends Adw.Application {
         this.#engine = engine;
         this.#settings = settings;
         this.#editingSession = editingSession;
+        this.#adjustmentValues = adjustmentValues;
     }
 
     vfunc_startup() {
@@ -67,7 +71,11 @@ class Application extends Adw.Application {
     }
 
     #presentWindow() {
-        const window = this.activeWindow ?? new Window({application: this, editingSession: this.#editingSession});
+        const window = this.activeWindow ?? new Window({
+            application: this,
+            editingSession: this.#editingSession,
+            adjustmentValues: this.#adjustmentValues,
+        });
         window.present();
         return window;
     }

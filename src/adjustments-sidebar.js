@@ -5,8 +5,10 @@ import GObject from 'gi://GObject';
 import Gtk from 'gi://Gtk';
 
 import {adjustmentCategories} from './adjustment-categories.js';
+import {adjustmentPanels} from './adjustment-definitions.js';
+import {AdjustmentRow} from './adjustment-row.js';
 
-const panelWidthLogicalPixels = 220;
+const panelWidthLogicalPixels = 240;
 const categoryListWidthLogicalPixels = 200;
 const noCategory = '';
 
@@ -17,16 +19,26 @@ const noCategory = '';
  *
  * The selection is the stateful action `adjustments.show`, whose state is the
  * name of the open category, or an empty string when none is.
+ *
+ * Panels are built from `adjustmentPanels`: one slider per adjustment, in
+ * sections separated by lines.
  */
 export const AdjustmentsSidebar = GObject.registerClass({
     GTypeName: 'JareAdjustmentsSidebar',
 }, class AdjustmentsSidebar extends Gtk.Box {
     #panels = new Gtk.Stack({transitionType: Gtk.StackTransitionType.CROSSFADE, widthRequest: panelWidthLogicalPixels});
     #panelRevealer = new Gtk.Revealer({transitionType: Gtk.RevealerTransitionType.SLIDE_LEFT});
+    #adjustmentValues;
     #showAction;
 
-    constructor(properties = {}) {
-        super({orientation: Gtk.Orientation.HORIZONTAL, ...properties});
+    /**
+     * @param {object} properties - the box's GObject properties, plus:
+     * @param {import('./adjustment-values.js').AdjustmentValues} properties.adjustmentValues - the
+     *   values the sliders show and change
+     */
+    constructor({adjustmentValues, ...properties}) {
+        super({orientation: Gtk.Orientation.HORIZONTAL, hexpand: false, ...properties});
+        this.#adjustmentValues = adjustmentValues;
         this.#panelRevealer.child = this.#panelsWithSeparator();
         this.append(this.#panelRevealer);
         this.append(this.#createCategoryList());
@@ -58,11 +70,40 @@ export const AdjustmentsSidebar = GObject.registerClass({
     }
 
     #createPanel(category) {
-        return new Gtk.Box({
+        const panel = new Gtk.Box({
             orientation: Gtk.Orientation.VERTICAL,
+            spacing: 12,
+            marginTop: 12,
+            marginBottom: 12,
+            marginStart: 12,
+            marginEnd: 12,
             accessibleRole: Gtk.AccessibleRole.GROUP,
-            name: `${category.name}-panel`,
         });
+        panel.update_property([Gtk.AccessibleProperty.LABEL], [category.title]);
+        const sections = adjustmentPanels[category.name] ?? [];
+        sections.forEach((section, index) => {
+            if (index > 0) {
+                panel.append(new Gtk.Separator({orientation: Gtk.Orientation.HORIZONTAL}));
+            }
+            panel.append(this.#createSection(section));
+        });
+        return new Gtk.ScrolledWindow({hscrollbarPolicy: Gtk.PolicyType.NEVER, child: panel});
+    }
+
+    #createSection(section) {
+        const sectionBox = new Gtk.Box({
+            orientation: Gtk.Orientation.VERTICAL,
+            spacing: 12,
+            accessibleRole: section.title === null ? Gtk.AccessibleRole.GENERIC : Gtk.AccessibleRole.GROUP,
+        });
+        if (section.title !== null) {
+            sectionBox.update_property([Gtk.AccessibleProperty.LABEL], [section.title]);
+            sectionBox.append(new Gtk.Label({label: section.title, xalign: 0, cssClasses: ['heading']}));
+        }
+        for (const definition of section.adjustments) {
+            sectionBox.append(new AdjustmentRow({definition, adjustmentValues: this.#adjustmentValues}));
+        }
+        return sectionBox;
     }
 
     #createCategoryList() {

@@ -58,7 +58,7 @@
                   <object class="GtkStackPage">
                     <property name="name">editor</property>
                     <property name="child">
-                      <object class="GtkBox">
+                      <object class="GtkBox" id="editor">
                         <child>
                           <object class="GtkOverlay" id="photo_area">
                             <property name="hexpand">True</property>
@@ -133,9 +133,6 @@
                           <object class="GtkSeparator">
                             <property name="orientation">vertical</property>
                           </object>
-                        </child>
-                        <child>
-                          <object class="JareAdjustmentsSidebar" id="adjustments_sidebar"/>
                         </child>
                       </object>
                     </property>
