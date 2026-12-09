@@ -18,6 +18,11 @@
     <file>adjustment-definitions.js</file>
     <file>adjustment-values.js</file>
     <file>adjustment-row.js</file>
+    <file>aspect-ratios.js</file>
+    <file>crop-rectangle.js</file>
+    <file>image-geometry.js</file>
+    <file>crop-frame.js</file>
+    <file>crop-rotate-panel.js</file>
   </gresource>
   <gresource prefix="/io/github/igorfmoraes/JARE">
     <file>window.ui</file>

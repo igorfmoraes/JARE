@@ -12,7 +12,8 @@
   padding: 4px;
 }
 
-.category-list button label {
+.category-list button label,
+.crop-rotate-panel button label {
   font-weight: normal;
 }
 

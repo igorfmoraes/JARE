@@ -5,16 +5,21 @@ import GObject from 'gi://GObject';
 import Gtk from 'gi://Gtk';
 
 import {AdjustmentsSidebar} from './adjustments-sidebar.js';
+import {CropFrame} from './crop-frame.js';
 import {createImageFileFilter, isSupportedImage} from './image-file-types.js';
 import {PhotoView} from './photo-view.js';
 
 Gio._promisify(Gtk.FileDialog.prototype, 'open_multiple', 'open_multiple_finish');
 
 const fallbackPreviewBounds = Object.freeze({widthPixels: 2560, heightPixels: 1600});
+const zoomActionNames = Object.freeze(['zoom-in', 'zoom-out', 'zoom-to-fit', 'zoom-to-original-size', 'toggle-zoom']);
 
 /**
  * The main window. Images arrive through the Open dialog, by dropping files on
  * the window, or from the file manager through {@link Window#openImages}.
+ *
+ * While the Crop & Rotate panel is open, the whole photo is fitted to the view
+ * with the crop frame over it, and zooming is paused.
  */
 export const Window = GObject.registerClass({
     GTypeName: 'JareWindow',
@@ -26,6 +31,8 @@ export const Window = GObject.registerClass({
 }, class Window extends Adw.ApplicationWindow {
     #editingSession;
     #photoView;
+    #sidebar;
+    #cropFrame;
     #hasPhoto = false;
 
     /**
@@ -34,15 +41,21 @@ export const Window = GObject.registerClass({
      *   image being edited, whose previews this window shows
      * @param {import('./adjustment-values.js').AdjustmentValues} properties.adjustmentValues - the
      *   adjustments of that image, which the sidebar shows and changes
+     * @param {import('./image-geometry.js').ImageGeometry} properties.imageGeometry - the flips,
+     *   turns and crop of that image, which the sidebar and the crop frame show and change
      */
-    constructor({editingSession, adjustmentValues, ...properties}) {
+    constructor({editingSession, adjustmentValues, imageGeometry, ...properties}) {
         super(properties);
         this.#editingSession = editingSession;
         this.#editingSession.connect('preview-changed', () => this.#showPhoto());
-        this._editor.append(new AdjustmentsSidebar({adjustmentValues}));
+        this.#sidebar = new AdjustmentsSidebar({adjustmentValues, imageGeometry});
+        this._editor.append(this.#sidebar);
         this.#photoView = new PhotoView({editingSession});
         this._photo_area.child = this.#photoView;
         this.#photoView.connect('notify::zoom-factor', () => this.#showZoomLevel());
+        this.#cropFrame = new CropFrame({photoView: this.#photoView, imageGeometry, visible: false});
+        this._photo_area.add_overlay(this.#cropFrame);
+        this.#sidebar.connect('notify::open-category', () => this.#followCropEditing());
         this.#addOpenAction();
         this.#addZoomActions();
         this.#acceptDroppedFiles(this._empty_state);
@@ -82,8 +95,25 @@ export const Window = GObject.registerClass({
     #showPhoto() {
         this.#hasPhoto = true;
         this._loading_spinner.visible = false;
-        this._zoom_controls.visible = true;
+        this._zoom_controls.visible = !this.#isCropEditing;
         this._pages.visibleChildName = 'editor';
+    }
+
+    get #isCropEditing() {
+        return this.#sidebar.openCategory === 'crop-and-rotate';
+    }
+
+    #followCropEditing() {
+        const isCropEditing = this.#isCropEditing;
+        this.#editingSession.setCropEditing(isCropEditing);
+        this.#cropFrame.visible = isCropEditing;
+        this._zoom_controls.visible = this.#hasPhoto && !isCropEditing;
+        for (const name of zoomActionNames) {
+            this.lookup_action(name).enabled = !isCropEditing;
+        }
+        if (isCropEditing) {
+            this.#photoView.zoomToFit();
+        }
     }
 
     #showEmptyStateIfNothingOpen() {

@@ -7,6 +7,7 @@ import Gtk from 'gi://Gtk';
 import {adjustmentCategories} from './adjustment-categories.js';
 import {adjustmentPanels} from './adjustment-definitions.js';
 import {AdjustmentRow} from './adjustment-row.js';
+import {CropRotatePanel} from './crop-rotate-panel.js';
 
 const panelWidthLogicalPixels = 240;
 const categoryListWidthLogicalPixels = 200;
@@ -21,24 +22,33 @@ const noCategory = '';
  * name of the open category, or an empty string when none is.
  *
  * Panels are built from `adjustmentPanels`: one slider per adjustment, in
- * sections separated by lines.
+ * sections separated by lines. Crop & Rotate has its own controls instead.
  */
 export const AdjustmentsSidebar = GObject.registerClass({
     GTypeName: 'JareAdjustmentsSidebar',
+    Properties: {
+        'open-category': GObject.ParamSpec.string(
+            'open-category', null, 'The name of the open category, or an empty string',
+            GObject.ParamFlags.READABLE, ''),
+    },
 }, class AdjustmentsSidebar extends Gtk.Box {
     #panels = new Gtk.Stack({transitionType: Gtk.StackTransitionType.CROSSFADE, widthRequest: panelWidthLogicalPixels});
     #panelRevealer = new Gtk.Revealer({transitionType: Gtk.RevealerTransitionType.SLIDE_LEFT});
     #adjustmentValues;
+    #imageGeometry;
     #showAction;
 
     /**
      * @param {object} properties - the box's GObject properties, plus:
      * @param {import('./adjustment-values.js').AdjustmentValues} properties.adjustmentValues - the
      *   values the sliders show and change
+     * @param {import('./image-geometry.js').ImageGeometry} properties.imageGeometry - the flips,
+     *   turns and crop the Crop & Rotate panel shows and changes
      */
-    constructor({adjustmentValues, ...properties}) {
+    constructor({adjustmentValues, imageGeometry, ...properties}) {
         super({orientation: Gtk.Orientation.HORIZONTAL, hexpand: false, ...properties});
         this.#adjustmentValues = adjustmentValues;
+        this.#imageGeometry = imageGeometry;
         this.#panelRevealer.child = this.#panelsWithSeparator();
         this.append(this.#panelRevealer);
         this.append(this.#createCategoryList());
@@ -80,6 +90,10 @@ export const AdjustmentsSidebar = GObject.registerClass({
             accessibleRole: Gtk.AccessibleRole.GROUP,
         });
         panel.update_property([Gtk.AccessibleProperty.LABEL], [category.title]);
+        if (category.name === 'crop-and-rotate') {
+            panel.append(new CropRotatePanel({imageGeometry: this.#imageGeometry, adjustmentValues: this.#adjustmentValues}));
+            return new Gtk.ScrolledWindow({hscrollbarPolicy: Gtk.PolicyType.NEVER, child: panel});
+        }
         const sections = adjustmentPanels[category.name] ?? [];
         sections.forEach((section, index) => {
             if (index > 0) {
@@ -161,5 +175,6 @@ export const AdjustmentsSidebar = GObject.registerClass({
         if (categoryName !== noCategory) {
             this.#panels.visibleChildName = categoryName;
         }
+        this.notify('open-category');
     }
 });

@@ -19,6 +19,7 @@ class Application extends Adw.Application {
     #settings;
     #editingSession;
     #adjustmentValues;
+    #imageGeometry;
 
     /**
      * @param {object} dependencies - the services the application runs on
@@ -29,8 +30,10 @@ class Application extends Adw.Application {
      *   image being edited, closed when the application quits
      * @param {import('./adjustment-values.js').AdjustmentValues} dependencies.adjustmentValues - the
      *   adjustments of that image
+     * @param {import('./image-geometry.js').ImageGeometry} dependencies.imageGeometry - the
+     *   flips, turns and crop of that image
      */
-    constructor({engine, settings, editingSession, adjustmentValues}) {
+    constructor({engine, settings, editingSession, adjustmentValues, imageGeometry}) {
         super({
             applicationId: pkg.name,
             flags: Gio.ApplicationFlags.HANDLES_OPEN,
@@ -40,6 +43,7 @@ class Application extends Adw.Application {
         this.#settings = settings;
         this.#editingSession = editingSession;
         this.#adjustmentValues = adjustmentValues;
+        this.#imageGeometry = imageGeometry;
     }
 
     vfunc_startup() {
@@ -75,6 +79,7 @@ class Application extends Adw.Application {
             application: this,
             editingSession: this.#editingSession,
             adjustmentValues: this.#adjustmentValues,
+            imageGeometry: this.#imageGeometry,
         });
         window.present();
         return window;

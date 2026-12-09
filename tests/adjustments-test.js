@@ -35,6 +35,7 @@ test('every panel belongs to a category', () => {
 
 test('the requested adjustments are all there', () => {
     const expected = [
+        'straighten',
         'exposure', 'contrast', 'highlights', 'shadows', 'whites', 'blacks',
         'temperature', 'tint', 'vibrance', 'saturation',
         'texture', 'clarity', 'dehaze',
@@ -102,8 +103,9 @@ test('values are written with sign, decimals and unit', () => {
         formatAdjustmentValue(definitionNamed('contrast'), -12),
         formatAdjustmentValue(definitionNamed('sharpening_radius'), 1),
         formatAdjustmentValue(definitionNamed('vignette_midpoint'), 50),
+        formatAdjustmentValue(definitionNamed('straighten'), -2.5),
     ];
-    const expected = ['+0.50 EV', '−3.25 EV', '0.00 EV', '−12', '1.0 px', '50'];
+    const expected = ['+0.50 EV', '−3.25 EV', '0.00 EV', '−12', '1.0 px', '50', '−2.5°'];
     assert(formatted.join('|') === expected.join('|'), `got ${formatted.join('|')}`);
 });
 

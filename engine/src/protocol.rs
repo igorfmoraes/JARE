@@ -14,9 +14,11 @@
 //! {"id": 4, "command": "render_preview", "max_width_pixels": 800, "max_height_pixels": 600,
 //!  "output_path": "/tmp/jare-previews-1/frame-4.rgba",
 //!  "region": {"x_pixels": 1200, "y_pixels": 900, "width_pixels": 800, "height_pixels": 600},
-//!  "adjustments": {"exposure": 0.5, "contrast": 20, "temperature": -15, "vibrance": 30}}
+//!  "adjustments": {"exposure": 0.5, "contrast": 20, "temperature": -15, "vibrance": 30},
+//!  "geometry": {"flip_horizontal": true, "quarter_turns": 1, "straighten_degrees": -2.5,
+//!               "crop": {"left": 0.1, "top": 0, "width": 0.8, "height": 0.75}}}
 //! {"id": 3, "result": {"reply": "preview_rendered", "width_pixels": 2160, "height_pixels": 1440,
-//!  "stride_bytes": 8640}}
+//!  "stride_bytes": 8640, "image_width_pixels": 4000, "image_height_pixels": 6000}}
 //! ```
 
 use std::path::PathBuf;
@@ -24,6 +26,7 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 
 use crate::adjustments::Adjustments;
+use crate::geometry::Geometry;
 
 /// A command sent by the interface, tagged with an identifier chosen by the sender.
 #[derive(Debug, Deserialize, PartialEq)]
@@ -54,7 +57,7 @@ pub enum Command {
 /// Renders the open image, or one region of it, scaled down to fit the given
 /// size, and writes it to `output_path` as rows of 8-bit RGBA pixels with no
 /// header. A region is never scaled up, so zoomed-in views get real pixels.
-#[derive(Debug, Deserialize, PartialEq)]
+#[derive(Debug, Deserialize, PartialEq, Default)]
 pub struct PreviewRequest {
     /// The widest the preview may be.
     pub max_width_pixels: u32,
@@ -62,9 +65,13 @@ pub struct PreviewRequest {
     pub max_height_pixels: u32,
     /// Where to write the pixels. The interface owns the file from then on.
     pub output_path: PathBuf,
-    /// The part of the full-size image to render. The whole image when absent.
+    /// The part of the full-size final image to render, after flipping,
+    /// turning and cropping. The whole image when absent.
     #[serde(default)]
     pub region: Option<Region>,
+    /// How to flip, turn and crop the image. Not at all when absent.
+    #[serde(default)]
+    pub geometry: Geometry,
     /// The edits to apply. None when absent.
     #[serde(default)]
     pub adjustments: Adjustments,
@@ -132,6 +139,11 @@ pub enum Reply {
         height_pixels: u32,
         /// The distance from the start of one row to the start of the next.
         stride_bytes: u32,
+        /// The width of the full-size final image, after flipping, turning and
+        /// cropping, which regions are measured in.
+        image_width_pixels: u32,
+        /// The height of the full-size final image.
+        image_height_pixels: u32,
     },
 }
 
@@ -282,6 +294,7 @@ mod tests {
                     output_path: PathBuf::from("/tmp/frame.rgba"),
                     region: None,
                     adjustments: Adjustments::default(),
+                    geometry: Geometry::default(),
                 })
             })
         );
@@ -316,11 +329,13 @@ mod tests {
                 width_pixels: 2,
                 height_pixels: 1,
                 stride_bytes: 8,
+                image_width_pixels: 20,
+                image_height_pixels: 10,
             }),
         );
         assert_eq!(
             response.to_json_line(),
-            r#"{"id":3,"result":{"reply":"preview_rendered","width_pixels":2,"height_pixels":1,"stride_bytes":8}}"#
+            r#"{"id":3,"result":{"reply":"preview_rendered","width_pixels":2,"height_pixels":1,"stride_bytes":8,"image_width_pixels":20,"image_height_pixels":10}}"#
         );
     }
 }

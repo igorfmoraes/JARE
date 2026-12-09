@@ -8,6 +8,7 @@ import {AdjustmentValues} from '../src/adjustment-values.js';
 import {EditingSession} from '../src/editing-session.js';
 import {Engine} from '../src/engine.js';
 import {EngineError} from '../src/engine-errors.js';
+import {ImageGeometry} from '../src/image-geometry.js';
 import {PreviewFrames} from '../src/preview-frames.js';
 import {assert, expectRejection, runTestsAndExit, test, waitForSignal} from './harness.js';
 
@@ -54,14 +55,24 @@ function directoryIsEmpty(path) {
     return children.next_file(null) === null;
 }
 
+function wait(milliseconds) {
+    return new Promise(resolve => {
+        GLib.timeout_add(GLib.PRIORITY_DEFAULT, milliseconds, () => {
+            resolve();
+            return GLib.SOURCE_REMOVE;
+        });
+    });
+}
+
 async function withSession(body) {
     const engine = new Engine({commandLine: [engineExecutablePath]});
     const previewFrames = new PreviewFrames();
     const adjustmentValues = new AdjustmentValues();
-    const session = new EditingSession({engine, previewFrames, adjustmentValues});
+    const imageGeometry = new ImageGeometry({adjustmentValues});
+    const session = new EditingSession({engine, previewFrames, adjustmentValues, imageGeometry});
     engine.start();
     try {
-        await body({engine, previewFrames, session, adjustmentValues});
+        await body({engine, previewFrames, session, adjustmentValues, imageGeometry});
     } finally {
         engine.stop();
         session.close();
@@ -178,6 +189,40 @@ test('opening an image resets the adjustments', () => withSession(async ({sessio
     const [preview] = await previewChanged;
     assert(adjustmentValues.get('contrast') === 0, `contrast is ${adjustmentValues.get('contrast')}`);
     assert(samePixel(firstPixel(preview), grey), `the new image shows ${firstPixel(preview)}`);
+}));
+
+test('turning the image announces its new size before the turned preview', () => withSession(async ({session, imageGeometry}) => {
+    await session.open(createImage('red-8x4.png', 8, 4, red), {widthPixels: 100, heightPixels: 100});
+    const events = [];
+    session.connect('image-size-changed', (_session, widthPixels, heightPixels) => events.push(`size ${widthPixels}×${heightPixels}`));
+    const previewChanged = waitForSignal(session, 'preview-changed');
+    imageGeometry.rotateClockwise();
+    const [preview] = await previewChanged;
+    events.push(`preview ${preview.get_width()}×${preview.get_height()}`);
+    assert(events.join(', ') === 'size 4×8, preview 4×8', `got ${events.join(', ')}`);
+}));
+
+test('the crop is applied, except while it is being edited', () => withSession(async ({session, imageGeometry}) => {
+    await session.open(createImage('blue-10x10.png', 10, 10, blue), {widthPixels: 100, heightPixels: 100});
+    session.setCropEditing(true);
+    const cropEdited = [];
+    session.connect('preview-changed', () => cropEdited.push('preview'));
+    imageGeometry.cropPixels = {left: 2, top: 2, width: 6, height: 4};
+    await wait(300);
+    assert(cropEdited.length === 0, 'the preview was rendered again while the crop was edited');
+    const resized = waitForSignal(session, 'image-size-changed');
+    session.setCropEditing(false);
+    const [widthPixels, heightPixels] = await resized;
+    assert(widthPixels === 6 && heightPixels === 4, `the cropped image is ${widthPixels}×${heightPixels}`);
+}));
+
+test('opening an image forgets the previous geometry', () => withSession(async ({session, imageGeometry}) => {
+    await session.open(createImage('red-6x3.png', 6, 3, red), {widthPixels: 100, heightPixels: 100});
+    imageGeometry.rotateClockwise();
+    const resized = waitForSignal(session, 'image-size-changed');
+    await session.open(createImage('blue-6x2.png', 6, 2, blue), {widthPixels: 100, heightPixels: 100});
+    const [widthPixels, heightPixels] = await resized;
+    assert(widthPixels === 6 && heightPixels === 2, `the new image is shown ${widthPixels}×${heightPixels}`);
 }));
 
 test('closing removes the preview directory', () => {

@@ -8,6 +8,7 @@ import {Application} from './application.js';
 import {engineExecutablePath} from './config.js';
 import {EditingSession} from './editing-session.js';
 import {Engine} from './engine.js';
+import {ImageGeometry} from './image-geometry.js';
 import {PreviewFrames} from './preview-frames.js';
 
 /**
@@ -20,7 +21,8 @@ export function main(commandLineArguments) {
     const engine = new Engine({commandLine: [engineExecutablePath]});
     const settings = new Gio.Settings({schemaId: pkg.name});
     const adjustmentValues = new AdjustmentValues();
-    const editingSession = new EditingSession({engine, previewFrames: new PreviewFrames(), adjustmentValues});
-    const application = new Application({engine, settings, editingSession, adjustmentValues});
+    const imageGeometry = new ImageGeometry({adjustmentValues});
+    const editingSession = new EditingSession({engine, previewFrames: new PreviewFrames(), adjustmentValues, imageGeometry});
+    const application = new Application({engine, settings, editingSession, adjustmentValues, imageGeometry});
     return application.run(commandLineArguments);
 }

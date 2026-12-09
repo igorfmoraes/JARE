@@ -23,9 +23,13 @@ const seamAvoidanceDevicePixels = 0.013;
  *
  * Gestures: Ctrl + scroll or pinch to zoom, scroll or drag to pan, double-click
  * to switch between fitting the image and 100%.
+ *
+ * Signals:
+ * - `view-changed`: the image moved or was resized on screen; see `imageRectangle`.
  */
 export const PhotoView = GObject.registerClass({
     GTypeName: 'JarePhotoView',
+    Signals: {'view-changed': {}},
     Properties: {
         'zoom-factor': GObject.ParamSpec.double(
             'zoom-factor', null, 'Device pixels per image pixel',
@@ -52,8 +56,11 @@ export const PhotoView = GObject.registerClass({
     constructor({editingSession, ...properties}) {
         super({hexpand: true, vexpand: true, overflow: Gtk.Overflow.HIDDEN, ...properties});
         this.#editingSession = editingSession;
-        this.#editingSession.connect('image-opened', (_session, widthPixels, heightPixels) =>
-            this.#showNewImage(widthPixels, heightPixels));
+        this.#editingSession.connect('image-opened', () => {
+            this.#preview = null;
+        });
+        this.#editingSession.connect('image-size-changed', (_session, widthPixels, heightPixels) =>
+            this.#changeView(() => this.#viewport.setImageSize(widthPixels, heightPixels)));
         this.#editingSession.connect('preview-changed', (_session, preview) => this.#showPreview(preview));
         this.#addGestures();
     }
@@ -66,6 +73,14 @@ export const PhotoView = GObject.registerClass({
     /** @returns {boolean} whether the whole image is fitted to the view */
     get isFitting() {
         return this.#viewport.isFitting;
+    }
+
+    /**
+     * @returns {{left: number, top: number, width: number, height: number}|null} where the
+     *   whole image is drawn, in logical pixels of this view, or null before there is one
+     */
+    get imageRectangle() {
+        return this.#viewport.hasContent ? this.#viewport.imageRectangle() : null;
     }
 
     /** Zooms in one step, around the center of the view. */
@@ -123,11 +138,6 @@ export const PhotoView = GObject.registerClass({
         super.vfunc_unroot();
     }
 
-    #showNewImage(widthPixels, heightPixels) {
-        this.#preview = null;
-        this.#changeView(() => this.#viewport.setImageSize(widthPixels, heightPixels));
-    }
-
     #showPreview(preview) {
         this.#preview = preview;
         this.#detail = null;
@@ -142,6 +152,7 @@ export const PhotoView = GObject.registerClass({
         this.#updateCursor();
         this.#scheduleDetail();
         this.queue_draw();
+        this.emit('view-changed');
     }
 
     #drawTexture(snapshot, texture, rectangle) {

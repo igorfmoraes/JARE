@@ -32,3 +32,9 @@ test(
   args: ['-m', files('adjustments-test.js')],
   env: ['LC_ALL=C.UTF-8'],
 )
+
+test(
+  'Geometry',
+  gjs,
+  args: ['-m', files('geometry-test.js')],
+)

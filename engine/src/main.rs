@@ -8,13 +8,16 @@
 mod adjustments;
 mod colorfulness;
 mod develop;
+mod geometry;
 mod photo;
 mod protocol;
 mod responses;
 mod scaled_previews;
 mod session;
 mod srgb;
+mod straighten;
 mod tone_curve;
+mod transformed_render;
 mod white_balance;
 mod worker;
 

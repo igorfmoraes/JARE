@@ -4,6 +4,8 @@ data/io.github.igorfmoraes.JARE.metainfo.xml.in
 src/adjustment-categories.js
 src/adjustment-definitions.js
 src/application.js
+src/aspect-ratios.js
+src/crop-rotate-panel.js
 src/image-file-types.js
 src/window.js
 src/window.ui

@@ -8,19 +8,24 @@ import GObject from 'gi://GObject';
  * how large previews should be, so that when the engine restarts after a crash
  * the image is opened again and the preview comes back by itself.
  *
- * Every render applies the current adjustments. When one changes, the preview
- * is rendered again. Only one such render runs at a time, and the next one uses
+ * Every render applies the current adjustments and geometry. While the crop is
+ * being edited, the image is rendered whole so the crop frame can be drawn over
+ * it. When anything changes, the preview is rendered again. Only one such render runs at a time, and the next one uses
  * whatever the values are by then, so dragging a slider never piles up work.
  *
  * Signals:
  * - `image-opened` (widthPixels, heightPixels): a different image is now open,
- *   with this full size. Always followed by `preview-changed`.
+ *   with this original size. Always followed by `image-size-changed`.
+ * - `image-size-changed` (widthPixels, heightPixels): the image shown is now
+ *   this large at full size, because another image was opened or it was turned
+ *   or cropped. Regions are measured in it. Always followed by `preview-changed`.
  * - `preview-changed` (texture): a new preview of the whole image is ready.
  *   Previously rendered regions are out of date.
  */
 export const EditingSession = GObject.registerClass({
     Signals: {
         'image-opened': {param_types: [GObject.TYPE_UINT, GObject.TYPE_UINT]},
+        'image-size-changed': {param_types: [GObject.TYPE_UINT, GObject.TYPE_UINT]},
         'preview-changed': {param_types: [Gdk.Texture.$gtype]},
     },
 }, class EditingSession extends GObject.Object {
@@ -30,6 +35,10 @@ export const EditingSession = GObject.registerClass({
     #previewBounds = null;
     #loadNumber = 0;
     #adjustmentValues;
+    #imageGeometry;
+    #isCropEditing = false;
+    #geometryKey = '';
+    #imageSize = null;
     #isLoading = false;
     #isRefreshing = false;
     #wantsRefresh = false;
@@ -41,14 +50,29 @@ export const EditingSession = GObject.registerClass({
      *   rendered previews are exchanged
      * @param {import('./adjustment-values.js').AdjustmentValues} dependencies.adjustmentValues - the
      *   edits applied to every render, reset whenever an image is opened
+     * @param {import('./image-geometry.js').ImageGeometry} dependencies.imageGeometry - how every
+     *   render is flipped, turned and cropped, reset whenever an image is opened
      */
-    constructor({engine, previewFrames, adjustmentValues}) {
+    constructor({engine, previewFrames, adjustmentValues, imageGeometry}) {
         super();
         this.#engine = engine;
         this.#previewFrames = previewFrames;
         this.#adjustmentValues = adjustmentValues;
+        this.#imageGeometry = imageGeometry;
         this.#engine.connect('restarted', () => this.#reloadAfterRestart());
         this.#adjustmentValues.connect('changed', () => this.#refreshPreview());
+        this.#imageGeometry.connect('changed', () => this.#followGeometry());
+    }
+
+    /**
+     * Shows the whole image, uncropped, while the crop is edited; or the cropped
+     * image once editing is done.
+     *
+     * @param {boolean} isCropEditing - whether the crop is being edited
+     */
+    setCropEditing(isCropEditing) {
+        this.#isCropEditing = isCropEditing;
+        this.#followGeometry();
     }
 
     /**
@@ -65,6 +89,7 @@ export const EditingSession = GObject.registerClass({
     open(file, previewBounds) {
         this.#file = file;
         this.#previewBounds = previewBounds;
+        this.#imageSize = null;
         const loading = this.#load({isNewImage: true});
         this.#adjustmentValues.resetAll();
         return loading;
@@ -82,13 +107,15 @@ export const EditingSession = GObject.registerClass({
      */
     async renderRegion(region, bounds) {
         const loadNumber = this.#loadNumber;
-        const texture = await this.#render(bounds, {
+        const geometryKey = this.#geometryKey;
+        const {texture} = await this.#render(bounds, {
             x_pixels: region.leftPixels,
             y_pixels: region.topPixels,
             width_pixels: region.widthPixels,
             height_pixels: region.heightPixels,
         });
-        return loadNumber === this.#loadNumber ? texture : null;
+        const isCurrent = loadNumber === this.#loadNumber && geometryKey === this.#geometryKey;
+        return isCurrent ? texture : null;
     }
 
     /**
@@ -114,16 +141,42 @@ export const EditingSession = GObject.registerClass({
         if (!isCurrent()) {
             return false;
         }
+        if (isNewImage) {
+            this.#imageGeometry.reset({widthPixels: image.width_pixels, heightPixels: image.height_pixels});
+        }
         this.#wantsRefresh = false;
-        const preview = await this.#render(this.#previewBounds, null);
+        const rendered = await this.#render(this.#previewBounds, null);
         if (!isCurrent()) {
             return false;
         }
         if (isNewImage) {
             this.emit('image-opened', image.width_pixels, image.height_pixels);
         }
-        this.emit('preview-changed', preview);
+        this.#showPreview(rendered);
         return true;
+    }
+
+    #showPreview({texture, imageSize}) {
+        const isResized = this.#imageSize?.widthPixels !== imageSize.widthPixels ||
+            this.#imageSize?.heightPixels !== imageSize.heightPixels;
+        this.#imageSize = imageSize;
+        if (isResized) {
+            this.emit('image-size-changed', imageSize.widthPixels, imageSize.heightPixels);
+        }
+        this.emit('preview-changed', texture);
+    }
+
+    #followGeometry() {
+        const geometryKey = JSON.stringify(this.#engineGeometry());
+        if (geometryKey === this.#geometryKey) {
+            return;
+        }
+        this.#geometryKey = geometryKey;
+        this.#refreshPreview();
+    }
+
+    #engineGeometry() {
+        return this.#imageGeometry.toEngine({includeCrop: !this.#isCropEditing});
     }
 
     #finishLoading(loadNumber) {
@@ -156,9 +209,9 @@ export const EditingSession = GObject.registerClass({
     async #renderPreviewIfStillCurrent() {
         const loadNumber = this.#loadNumber;
         try {
-            const preview = await this.#render(this.#previewBounds, null);
+            const rendered = await this.#render(this.#previewBounds, null);
             if (loadNumber === this.#loadNumber) {
-                this.emit('preview-changed', preview);
+                this.#showPreview(rendered);
             }
         } catch (renderError) {
             logError(renderError, 'Could not render the adjusted preview');
@@ -182,8 +235,12 @@ export const EditingSession = GObject.registerClass({
             output_path: framePath,
             region,
             adjustments: this.#adjustmentValues.toObject(),
+            geometry: this.#engineGeometry(),
         });
-        return this.#previewFrames.takeTexture(framePath, frame);
+        return {
+            texture: this.#previewFrames.takeTexture(framePath, frame),
+            imageSize: {widthPixels: frame.image_width_pixels, heightPixels: frame.image_height_pixels},
+        };
     }
 
     async #reloadAfterRestart() {

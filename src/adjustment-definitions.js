@@ -14,6 +14,8 @@
  * numbers mean what photographers expect.
  */
 
+const unitsWrittenWithoutSpace = new Set(['°']);
+
 function bipolar(name, title) {
     return {name, title, minimum: -100, maximum: 100, defaultValue: 0, step: 1, digits: 0, unit: null};
 }
@@ -24,6 +26,12 @@ function percentage(name, title, defaultValue) {
 
 /** @type {Readonly<Record<string, ReadonlyArray<{title: string|null, adjustments: object[]}>>>} */
 export const adjustmentPanels = Object.freeze({
+    'crop-and-rotate': [{
+        title: null,
+        adjustments: [
+            {name: 'straighten', title: _('Straighten'), minimum: -45, maximum: 45, defaultValue: 0, step: 0.1, digits: 1, unit: _('°')},
+        ],
+    }],
     'light': [{
         title: null,
         adjustments: [
@@ -117,5 +125,8 @@ export function formatAdjustmentValue(definition, value) {
         maximumFractionDigits: definition.digits,
         signDisplay: definition.minimum < 0 ? 'exceptZero' : 'never',
     }).format(value).replace('-', '−');
-    return definition.unit === null ? number : `${number} ${definition.unit}`;
+    if (definition.unit === null) {
+        return number;
+    }
+    return unitsWrittenWithoutSpace.has(definition.unit) ? `${number}${definition.unit}` : `${number} ${definition.unit}`;
 }

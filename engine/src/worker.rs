@@ -8,11 +8,14 @@ use std::path::Path;
 use std::sync::mpsc::Receiver;
 use std::thread::{self, JoinHandle};
 
+use image::RgbaImage;
+
 use crate::develop::develop;
 use crate::photo::Photo;
 use crate::protocol::{Command, Failure, PreviewRequest, Reply, Request, Response};
 use crate::responses::ResponseSink;
 use crate::scaled_previews::ScaledPreviews;
+use crate::transformed_render::render_region;
 
 /// The running background thread.
 pub struct WorkerThread {
@@ -87,32 +90,44 @@ impl Worker {
                 "The preview must be at least one pixel wide and tall",
             ));
         }
+        let geometry = &request.geometry;
+        let source_size = (photo.width_pixels(), photo.height_pixels());
         let bounds_pixels = (request.max_width_pixels, request.max_height_pixels);
-        let mut preview = self
-            .scaled_previews
-            .get(photo, request.region, bounds_pixels)
-            .map_err(Failure::new)?;
+        let mut preview = render_region(
+            photo,
+            &mut self.scaled_previews,
+            geometry,
+            request.region,
+            bounds_pixels,
+        )
+        .map_err(Failure::new)?;
         develop(&request.adjustments, &mut preview);
-        let output_path = &request.output_path;
-        fs::write(output_path, preview.as_raw()).map_err(|write_error| {
-            Failure::new(format!(
-                "Could not write {}: {write_error}",
-                output_path.display()
-            ))
-        })?;
+        write_frame(&request.output_path, &preview)?;
+        let (image_width_pixels, image_height_pixels) = geometry.output_size(source_size);
         Ok(Reply::PreviewRendered {
             width_pixels: preview.width(),
             height_pixels: preview.height(),
             stride_bytes: preview.width() * 4,
+            image_width_pixels,
+            image_height_pixels,
         })
     }
+}
+
+fn write_frame(output_path: &Path, preview: &RgbaImage) -> Result<(), Failure> {
+    fs::write(output_path, preview.as_raw()).map_err(|write_error| {
+        Failure::new(format!(
+            "Could not write {}: {write_error}",
+            output_path.display()
+        ))
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use std::path::PathBuf;
 
-    use image::{Rgba, RgbaImage};
+    use image::Rgba;
 
     use super::*;
 
@@ -148,8 +163,7 @@ mod tests {
                 max_width_pixels: 4,
                 max_height_pixels: 4,
                 output_path: frame_path.clone(),
-                region: None,
-                adjustments: crate::adjustments::Adjustments::default(),
+                ..PreviewRequest::default()
             }))),
         );
         let frame = fs::read(&frame_path).unwrap();
@@ -168,7 +182,9 @@ mod tests {
             Reply::PreviewRendered {
                 width_pixels: 4,
                 height_pixels: 3,
-                stride_bytes: 16
+                stride_bytes: 16,
+                image_width_pixels: 8,
+                image_height_pixels: 6
             }
         );
         assert_eq!(frame.len(), 4 * 3 * 4);

@@ -112,7 +112,10 @@ impl Photo {
     }
 }
 
-fn fit_within(size_pixels: (u32, u32), bounds_pixels: (u32, u32)) -> (u32, u32) {
+/// The largest size with the proportions of `size_pixels` that fits within
+/// `bounds_pixels`, never larger than `size_pixels` itself and never empty.
+#[must_use]
+pub fn fit_within(size_pixels: (u32, u32), bounds_pixels: (u32, u32)) -> (u32, u32) {
     let (width, height) = (u64::from(size_pixels.0), u64::from(size_pixels.1));
     let (max_width, max_height) = (u64::from(bounds_pixels.0), u64::from(bounds_pixels.1));
     if width <= max_width && height <= max_height {
