@@ -23,6 +23,14 @@
     <file>image-geometry.js</file>
     <file>crop-frame.js</file>
     <file>crop-rotate-panel.js</file>
+    <file>saved-edits.js</file>
+    <file>edit-store.js</file>
+    <file>edit-autosaver.js</file>
+    <file>library.js</file>
+    <file>library-view.js</file>
+    <file>library-tile.js</file>
+    <file>thumbnail-picture.js</file>
+    <file>thumbnail-renderer.js</file>
   </gresource>
   <gresource prefix="/io/github/igorfmoraes/JARE">
     <file>window.ui</file>

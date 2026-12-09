@@ -17,6 +17,9 @@
 //!  "adjustments": {"exposure": 0.5, "contrast": 20, "temperature": -15, "vibrance": 30},
 //!  "geometry": {"flip_horizontal": true, "quarter_turns": 1, "straighten_degrees": -2.5,
 //!               "crop": {"left": 0.1, "top": 0, "width": 0.8, "height": 0.75}}}
+//! {"id": 5, "command": "render_thumbnail", "path": "/home/me/other.jpg",
+//!  "max_width_pixels": 320, "max_height_pixels": 320, "output_path": "/tmp/jare-previews-1/frame-5.rgba",
+//!  "adjustments": {"exposure": 1}}
 //! {"id": 3, "result": {"reply": "preview_rendered", "width_pixels": 2160, "height_pixels": 1440,
 //!  "stride_bytes": 8640, "image_width_pixels": 4000, "image_height_pixels": 6000}}
 //! ```
@@ -52,6 +55,21 @@ pub enum Command {
     },
     /// Renders the open image with adjustments applied. See [`PreviewRequest`].
     RenderPreview(Box<PreviewRequest>),
+    /// Renders a small picture of any image file with adjustments applied,
+    /// leaving the open image alone. See [`ThumbnailRequest`].
+    RenderThumbnail(Box<ThumbnailRequest>),
+}
+
+/// Renders an image file the way [`PreviewRequest`] renders the open image,
+/// for a library of photos. Thumbnails are rendered on a thread of their own,
+/// so they never hold up previews of the open image.
+#[derive(Debug, Deserialize, PartialEq, Default)]
+pub struct ThumbnailRequest {
+    /// The image file to render.
+    pub path: PathBuf,
+    /// How large to render it, where to write it, and the edits to apply.
+    #[serde(flatten)]
+    pub preview: PreviewRequest,
 }
 
 /// Renders the open image, or one region of it, scaled down to fit the given
@@ -337,5 +355,28 @@ mod tests {
             response.to_json_line(),
             r#"{"id":3,"result":{"reply":"preview_rendered","width_pixels":2,"height_pixels":1,"stride_bytes":8,"image_width_pixels":20,"image_height_pixels":10}}"#
         );
+    }
+
+    #[test]
+    fn a_thumbnail_request_names_its_file_beside_the_preview_fields() {
+        let request = Request::parse(
+            r#"{"id": 5, "command": "render_thumbnail", "path": "/photos/a.jpg", "max_width_pixels": 320, "max_height_pixels": 200, "output_path": "/tmp/t.rgba", "adjustments": {"exposure": 1}}"#,
+        );
+        let Ok(Request {
+            command: Command::RenderThumbnail(thumbnail),
+            ..
+        }) = request
+        else {
+            panic!("not a thumbnail request: {request:?}");
+        };
+        assert_eq!(thumbnail.path, PathBuf::from("/photos/a.jpg"));
+        assert_eq!(
+            (
+                thumbnail.preview.max_width_pixels,
+                thumbnail.preview.max_height_pixels
+            ),
+            (320, 200)
+        );
+        assert!((thumbnail.preview.adjustments.exposure - 1.0).abs() < f32::EPSILON);
     }
 }

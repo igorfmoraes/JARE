@@ -32,7 +32,7 @@ export default [
             globals: gjsGlobals,
         },
         rules: {
-            'id-length': ['error', {min: 2, exceptions: translationFunctionNames}],
+            'id-length': ['error', {min: 2, properties: 'never', exceptions: translationFunctionNames}],
             'max-depth': ['error', 3],
             'max-nested-callbacks': ['error', 3],
             'max-lines-per-function': ['warn', {max: 40, skipBlankLines: true, skipComments: true}],

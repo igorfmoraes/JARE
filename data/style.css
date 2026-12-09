@@ -21,3 +21,16 @@
 .adjustment-row scale {
   padding: 6px 0;
 }
+
+.library-grid {
+  padding: 12px;
+}
+
+.library-grid > child {
+  padding: 12px;
+  border-radius: 12px;
+}
+
+.library-tile .caption {
+  opacity: 0.7;
+}

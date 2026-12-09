@@ -33,6 +33,7 @@ export const EditingSession = GObject.registerClass({
     #previewFrames;
     #file = null;
     #previewBounds = null;
+    #savedGeometry = null;
     #loadNumber = 0;
     #adjustmentValues;
     #imageGeometry;
@@ -49,7 +50,7 @@ export const EditingSession = GObject.registerClass({
      * @param {import('./preview-frames.js').PreviewFrames} dependencies.previewFrames - where
      *   rendered previews are exchanged
      * @param {import('./adjustment-values.js').AdjustmentValues} dependencies.adjustmentValues - the
-     *   edits applied to every render, reset whenever an image is opened
+     *   edits applied to every render, replaced by the saved ones whenever an image is opened
      * @param {import('./image-geometry.js').ImageGeometry} dependencies.imageGeometry - how every
      *   render is flipped, turned and cropped, reset whenever an image is opened
      */
@@ -83,15 +84,18 @@ export const EditingSession = GObject.registerClass({
      * @param {object} previewBounds - the largest preview worth rendering
      * @param {number} previewBounds.widthPixels - the widest the preview may be
      * @param {number} previewBounds.heightPixels - the tallest the preview may be
+     * @param {object|null} savedEdits - the photo's saved edits, from `EditStore.load`, shown from
+     *   the first preview on; null to start unedited
      * @returns {Promise<boolean>} true once the preview is shown, false if abandoned
      * @throws {Error} when the file is not local, or the engine cannot open it
      */
-    open(file, previewBounds) {
+    open(file, previewBounds, savedEdits) {
         this.#file = file;
         this.#previewBounds = previewBounds;
         this.#imageSize = null;
+        this.#savedGeometry = savedEdits?.geometry ?? null;
         const loading = this.#load({isNewImage: true});
-        this.#adjustmentValues.resetAll();
+        this.#adjustmentValues.restore(savedEdits?.adjustments ?? {});
         return loading;
     }
 
@@ -142,7 +146,7 @@ export const EditingSession = GObject.registerClass({
             return false;
         }
         if (isNewImage) {
-            this.#imageGeometry.reset({widthPixels: image.width_pixels, heightPixels: image.height_pixels});
+            this.#restoreGeometry({widthPixels: image.width_pixels, heightPixels: image.height_pixels});
         }
         this.#wantsRefresh = false;
         const rendered = await this.#render(this.#previewBounds, null);
@@ -154,6 +158,13 @@ export const EditingSession = GObject.registerClass({
         }
         this.#showPreview(rendered);
         return true;
+    }
+
+    #restoreGeometry(sourceSize) {
+        this.#imageGeometry.reset(sourceSize);
+        if (this.#savedGeometry !== null) {
+            this.#imageGeometry.restore(this.#savedGeometry);
+        }
     }
 
     #showPreview({texture, imageSize}) {

@@ -7,5 +7,6 @@ src/application.js
 src/aspect-ratios.js
 src/crop-rotate-panel.js
 src/image-file-types.js
+src/library-tile.js
 src/window.js
 src/window.ui

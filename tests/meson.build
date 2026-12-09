@@ -38,3 +38,9 @@ test(
   gjs,
   args: ['-m', files('geometry-test.js')],
 )
+
+test(
+  'Library',
+  gjs,
+  args: ['-m', files('library-test.js')],
+)

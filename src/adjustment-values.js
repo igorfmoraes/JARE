@@ -58,6 +58,26 @@ export const AdjustmentValues = GObject.registerClass({
         this.set(name, this.#definition(name).defaultValue);
     }
 
+    /**
+     * Brings back saved values. Adjustments missing from them get their default,
+     * and names no slider has any more are ignored.
+     *
+     * @param {Record<string, number>} values - adjustment values, by name
+     */
+    restore(values) {
+        for (const [name, definition] of this.#definitions) {
+            this.set(name, values[name] ?? definition.defaultValue);
+        }
+    }
+
+    /**
+     * @returns {Record<string, number>} the value of every adjustment that differs from its default, by name
+     */
+    changedValues() {
+        const changed = [...this.#values].filter(([name, value]) => value !== this.#definitions.get(name).defaultValue);
+        return Object.fromEntries(changed);
+    }
+
     /** Puts every adjustment back to the value that changes nothing. */
     resetAll() {
         for (const name of this.#definitions.keys()) {

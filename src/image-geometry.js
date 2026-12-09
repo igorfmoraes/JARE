@@ -2,6 +2,7 @@ import GObject from 'gi://GObject';
 
 import {aspectRatios} from './aspect-ratios.js';
 import {fitShape} from './crop-rectangle.js';
+import {engineGeometry, isWholeImage} from './saved-edits.js';
 
 const wholeImage = Object.freeze({left: 0, top: 0, width: 1, height: 1});
 const quarterTurnsPerTurn = 4;
@@ -187,14 +188,36 @@ export const ImageGeometry = GObject.registerClass({
      * @returns {object} the `geometry` object of the command
      */
     toEngine({includeCrop}) {
-        const isCropped = includeCrop && !isWholeImage(this.#crop);
+        return engineGeometry(this.toSaved(), this.#adjustmentValues.get('straighten'), {includeCrop});
+    }
+
+    /**
+     * @returns {object} the geometry in the form edits are saved in; see `saved-edits.js`
+     */
+    toSaved() {
         return {
             flip_horizontal: this.#flipsOriginalHorizontally,
             flip_vertical: this.#flipsOriginalVertically,
             quarter_turns: this.#quarterTurns,
-            straighten_degrees: this.#adjustmentValues.get('straighten'),
-            crop: isCropped ? {...this.#crop} : null,
+            crop: isWholeImage(this.#crop) ? null : {...this.#crop},
+            aspect_ratio: this.#aspectRatioName,
+            is_portrait: this.#isPortrait,
         };
+    }
+
+    /**
+     * Brings back saved geometry, after `reset` for the same image.
+     *
+     * @param {object} saved - the `geometry` of edits read by `parseSavedEdits`
+     */
+    restore(saved) {
+        this.#flipsOriginalHorizontally = saved.flip_horizontal;
+        this.#flipsOriginalVertically = saved.flip_vertical;
+        this.#quarterTurns = saved.quarter_turns;
+        this.#crop = saved.crop ?? wholeImage;
+        this.#aspectRatioName = isKnownAspectRatio(saved.aspect_ratio) ? saved.aspect_ratio : 'free';
+        this.#isPortrait = saved.is_portrait ?? this.turnedSize.heightPixels > this.turnedSize.widthPixels;
+        this.emit('changed');
     }
 
     #mirrorStraightening() {
@@ -234,6 +257,6 @@ export const ImageGeometry = GObject.registerClass({
     }
 });
 
-function isWholeImage(crop) {
-    return crop.left <= 0 && crop.top <= 0 && crop.width >= 1 && crop.height >= 1;
+function isKnownAspectRatio(name) {
+    return aspectRatios.some(aspectRatio => aspectRatio.name === name);
 }

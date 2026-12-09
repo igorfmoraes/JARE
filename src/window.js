@@ -1,12 +1,14 @@
 import Adw from 'gi://Adw';
 import Gdk from 'gi://Gdk';
 import Gio from 'gi://Gio';
+import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
 import Gtk from 'gi://Gtk';
 
 import {AdjustmentsSidebar} from './adjustments-sidebar.js';
 import {CropFrame} from './crop-frame.js';
 import {createImageFileFilter, isSupportedImage} from './image-file-types.js';
+import {LibraryView} from './library-view.js';
 import {PhotoView} from './photo-view.js';
 
 Gio._promisify(Gtk.FileDialog.prototype, 'open_multiple', 'open_multiple_finish');
@@ -16,7 +18,12 @@ const zoomActionNames = Object.freeze(['zoom-in', 'zoom-out', 'zoom-to-fit', 'zo
 
 /**
  * The main window. Images arrive through the Open dialog, by dropping files on
- * the window, or from the file manager through {@link Window#openImages}.
+ * the window, or from the file manager through {@link Window#openImages}, and
+ * join the library.
+ *
+ * The window shows one of three pages: an invitation to open images while the
+ * library is empty, the library grid, and the editor. Edits are saved by
+ * themselves; going back to the library saves what is still waiting.
  *
  * While the Crop & Rotate panel is open, the whole photo is fitted to the view
  * with the crop frame over it, and zooming is paused.
@@ -25,15 +32,18 @@ export const Window = GObject.registerClass({
     GTypeName: 'JareWindow',
     Template: 'resource:///io/github/igorfmoraes/JARE/window.ui',
     InternalChildren: [
-        'toast_overlay', 'pages', 'empty_state', 'editor', 'photo_area', 'loading_spinner', 'zoom_controls',
-        'zoom_level',
+        'toast_overlay', 'window_title', 'back_button', 'open_button', 'pages', 'empty_state', 'library_area',
+        'editor', 'photo_area', 'loading_spinner', 'zoom_controls', 'zoom_level',
     ],
 }, class Window extends Adw.ApplicationWindow {
     #editingSession;
+    #library;
+    #editStore;
+    #editAutosaver;
+    #libraryView;
     #photoView;
     #sidebar;
     #cropFrame;
-    #hasPhoto = false;
 
     /**
      * @param {object} properties - the window's GObject properties, plus:
@@ -43,10 +53,23 @@ export const Window = GObject.registerClass({
      *   adjustments of that image, which the sidebar shows and changes
      * @param {import('./image-geometry.js').ImageGeometry} properties.imageGeometry - the flips,
      *   turns and crop of that image, which the sidebar and the crop frame show and change
+     * @param {import('./library.js').Library} properties.library - the photos added to JARE
+     * @param {import('./edit-store.js').EditStore} properties.editStore - the saved edits of every photo
+     * @param {import('./edit-autosaver.js').EditAutosaver} properties.editAutosaver - saves the
+     *   edits of the photo being edited
+     * @param {import('./thumbnail-renderer.js').ThumbnailRenderer} properties.thumbnailRenderer - renders
+     *   the pictures of the library grid
      */
-    constructor({editingSession, adjustmentValues, imageGeometry, ...properties}) {
+    constructor({editingSession, adjustmentValues, imageGeometry, library, editStore, editAutosaver, thumbnailRenderer, ...properties}) {
         super(properties);
         this.#editingSession = editingSession;
+        this.#library = library;
+        this.#editStore = editStore;
+        this.#editAutosaver = editAutosaver;
+        this.#libraryView = new LibraryView({library, thumbnailRenderer});
+        this.#libraryView.connect('photo-activated', (_view, file) => this.#openImage(file));
+        this._library_area.child = this.#libraryView;
+        this.#library.photos.connect('items-changed', () => this.#followLibrarySize());
         this.#editingSession.connect('preview-changed', () => this.#showPhoto());
         this.#sidebar = new AdjustmentsSidebar({adjustmentValues, imageGeometry});
         this._editor.append(this.#sidebar);
@@ -57,14 +80,18 @@ export const Window = GObject.registerClass({
         this._photo_area.add_overlay(this.#cropFrame);
         this.#sidebar.connect('notify::open-category', () => this.#followCropEditing());
         this.#addOpenAction();
+        this.#addLibraryActions();
         this.#addZoomActions();
         this.#acceptDroppedFiles(this._empty_state);
+        this.#acceptDroppedFiles(this._library_area);
         this.#acceptDroppedFiles(this._photo_area);
+        this.#showLibrary();
     }
 
     /**
-     * Opens the first supported image among the given files. Files that are not
-     * supported images are skipped, and a notice says so.
+     * Adds the supported images among the given files to the library. A single
+     * image opens for editing; several are shown in the library. Files that are
+     * not supported images are skipped, and a notice says so.
      *
      * @param {Gio.File[]} files - the files to open
      */
@@ -76,27 +103,78 @@ export const Window = GObject.registerClass({
         if (images.length === 0) {
             return;
         }
-        this.#openImage(images[0]);
+        this.#library.add(images);
+        if (images.length === 1) {
+            this.#openImage(images[0]);
+        } else {
+            this.#showLibrary();
+        }
     }
 
     async #openImage(image) {
-        this._pages.visibleChildName = 'editor';
+        this.#editAutosaver.stopFollowing();
+        this.#library.add([image]);
+        this.#showPage('editor', image.get_basename());
         this._loading_spinner.visible = true;
         try {
-            await this.#editingSession.open(image, this.#previewBounds());
+            const isShown = await this.#editingSession.open(image, this.#previewBounds(), this.#editStore.load(image));
+            if (isShown) {
+                this.#editAutosaver.follow(image);
+            }
         } catch (openError) {
             logError(openError, `Could not open ${image.get_uri()}`);
             this._loading_spinner.visible = false;
             this.#showToast(_('Could not open “%s”').format(image.get_basename()));
-            this.#showEmptyStateIfNothingOpen();
+            this.#showLibrary();
         }
     }
 
+    #showLibrary() {
+        this.#editAutosaver.stopFollowing();
+        this.#showPage(this.#library.photos.get_n_items() > 0 ? 'library' : 'empty', '');
+        this.#libraryView.showStart();
+    }
+
+    #followLibrarySize() {
+        const page = this._pages.visibleChildName;
+        if (page !== 'editor') {
+            this.#showPage(this.#library.photos.get_n_items() > 0 ? 'library' : 'empty', '');
+        }
+    }
+
+    #showPage(name, subtitle) {
+        this._pages.visibleChildName = name;
+        this._back_button.visible = name === 'editor';
+        this._open_button.visible = name === 'library';
+        this._window_title.subtitle = subtitle;
+    }
+
+    #removePhoto(file) {
+        const removed = this.#library.remove(file);
+        if (removed === null) {
+            return;
+        }
+        const toast = new Adw.Toast({
+            title: _('“%s” was removed from the library').format(file.get_basename()),
+            buttonLabel: _('_Undo'),
+            useMarkup: false,
+        });
+        toast.connect('button-clicked', () => this.#library.putBack(removed));
+        this._toast_overlay.add_toast(toast);
+    }
+
+    #addLibraryActions() {
+        const showLibraryAction = new Gio.SimpleAction({name: 'show-library'});
+        showLibraryAction.connect('activate', () => this.#showLibrary());
+        this.add_action(showLibraryAction);
+        const removeAction = new Gio.SimpleAction({name: 'remove-photo', parameterType: new GLib.VariantType('s')});
+        removeAction.connect('activate', (_action, uri) => this.#removePhoto(Gio.File.new_for_uri(uri.unpack())));
+        this.add_action(removeAction);
+    }
+
     #showPhoto() {
-        this.#hasPhoto = true;
         this._loading_spinner.visible = false;
         this._zoom_controls.visible = !this.#isCropEditing;
-        this._pages.visibleChildName = 'editor';
     }
 
     get #isCropEditing() {
@@ -107,18 +185,12 @@ export const Window = GObject.registerClass({
         const isCropEditing = this.#isCropEditing;
         this.#editingSession.setCropEditing(isCropEditing);
         this.#cropFrame.visible = isCropEditing;
-        this._zoom_controls.visible = this.#hasPhoto && !isCropEditing;
+        this._zoom_controls.visible = !this._loading_spinner.visible && !isCropEditing;
         for (const name of zoomActionNames) {
             this.lookup_action(name).enabled = !isCropEditing;
         }
         if (isCropEditing) {
             this.#photoView.zoomToFit();
-        }
-    }
-
-    #showEmptyStateIfNothingOpen() {
-        if (!this.#hasPhoto) {
-            this._pages.visibleChildName = 'empty';
         }
     }
 

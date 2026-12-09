@@ -10,6 +10,9 @@ import {Engine} from '../src/engine.js';
 import {EngineError} from '../src/engine-errors.js';
 import {ImageGeometry} from '../src/image-geometry.js';
 import {PreviewFrames} from '../src/preview-frames.js';
+import {LibraryPhoto} from '../src/library.js';
+import {parseSavedEdits} from '../src/saved-edits.js';
+import {ThumbnailRenderer} from '../src/thumbnail-renderer.js';
 import {assert, expectRejection, runTestsAndExit, test, waitForSignal} from './harness.js';
 
 const [engineExecutablePath] = programArgs;
@@ -223,6 +226,35 @@ test('opening an image forgets the previous geometry', () => withSession(async (
     await session.open(createImage('blue-6x2.png', 6, 2, blue), {widthPixels: 100, heightPixels: 100});
     const [widthPixels, heightPixels] = await resized;
     assert(widthPixels === 6 && heightPixels === 2, `the new image is shown ${widthPixels}×${heightPixels}`);
+}));
+
+test('saved edits are shown from the first preview on', () => withSession(async ({session, imageGeometry}) => {
+    const savedEdits = parseSavedEdits(JSON.stringify({
+        format: 1,
+        adjustments: {exposure: 2},
+        geometry: {quarter_turns: 1, aspect_ratio: 'free'},
+    }));
+    const resized = waitForSignal(session, 'image-size-changed');
+    const previewChanged = waitForSignal(session, 'preview-changed');
+    await session.open(createImage('grey-6x2.png', 6, 2, grey), {widthPixels: 100, heightPixels: 100}, savedEdits);
+    const [widthPixels, heightPixels] = await resized;
+    const [preview] = await previewChanged;
+    assert(widthPixels === 2 && heightPixels === 6, `the first preview is ${widthPixels}×${heightPixels}, not turned`);
+    assert(firstPixel(preview)[0] > grey[0] + 20, `the exposure was not applied: ${firstPixel(preview)}`);
+    assert(imageGeometry.toSaved().quarter_turns === 1, 'the geometry was not restored');
+}));
+
+test('thumbnails show saved edits and are kept until the photo is edited again', () => withSession(async ({engine, previewFrames}) => {
+    const file = createImage('grey-8x4.png', 8, 4, grey);
+    const editStore = {load: () => parseSavedEdits('{"format": 1, "adjustments": {"exposure": 2}}')};
+    const renderer = new ThumbnailRenderer({engine, editStore, previewFrames});
+    const libraryPhoto = new LibraryPhoto({file, editedMilliseconds: 0});
+    const thumbnail = await renderer.render(libraryPhoto, 4);
+    assert(thumbnail.get_width() === 4 && thumbnail.get_height() === 2, `the thumbnail is ${thumbnail.get_width()}×${thumbnail.get_height()}`);
+    assert(firstPixel(thumbnail)[0] > grey[0] + 20, `the edits were not applied: ${firstPixel(thumbnail)}`);
+    assert(await renderer.render(libraryPhoto, 4) === thumbnail, 'an unchanged photo was rendered again');
+    libraryPhoto.markEdited();
+    assert(await renderer.render(libraryPhoto, 4) !== thumbnail, 'an edited photo kept its old thumbnail');
 }));
 
 test('closing removes the preview directory', () => {

@@ -18,8 +18,8 @@ class Application extends Adw.Application {
     #engine;
     #settings;
     #editingSession;
-    #adjustmentValues;
-    #imageGeometry;
+    #editAutosaver;
+    #windowServices;
 
     /**
      * @param {object} dependencies - the services the application runs on
@@ -28,12 +28,11 @@ class Application extends Adw.Application {
      * @param {Gio.Settings} dependencies.settings - the user's preferences
      * @param {import('./editing-session.js').EditingSession} dependencies.editingSession - the
      *   image being edited, closed when the application quits
-     * @param {import('./adjustment-values.js').AdjustmentValues} dependencies.adjustmentValues - the
-     *   adjustments of that image
-     * @param {import('./image-geometry.js').ImageGeometry} dependencies.imageGeometry - the
-     *   flips, turns and crop of that image
+     * @param {import('./edit-autosaver.js').EditAutosaver} dependencies.editAutosaver - saves the
+     *   edits of that image, one last time when the application quits
+     * @param {object} dependencies.windowServices - everything the window is built with; see `Window`
      */
-    constructor({engine, settings, editingSession, adjustmentValues, imageGeometry}) {
+    constructor({engine, settings, editingSession, editAutosaver, windowServices}) {
         super({
             applicationId: pkg.name,
             flags: Gio.ApplicationFlags.HANDLES_OPEN,
@@ -42,8 +41,8 @@ class Application extends Adw.Application {
         this.#engine = engine;
         this.#settings = settings;
         this.#editingSession = editingSession;
-        this.#adjustmentValues = adjustmentValues;
-        this.#imageGeometry = imageGeometry;
+        this.#editAutosaver = editAutosaver;
+        this.#windowServices = windowServices;
     }
 
     vfunc_startup() {
@@ -52,6 +51,7 @@ class Application extends Adw.Application {
         this.#addAction('about', () => this.#presentAboutDialog());
         this.set_accels_for_action('window.close', ['<Control>w']);
         this.set_accels_for_action('win.open', ['<Control>o']);
+        this.set_accels_for_action('win.show-library', ['<Alt>Left']);
         this.set_accels_for_action('win.zoom-in', ['<Control>plus', '<Control>equal', '<Control>KP_Add']);
         this.set_accels_for_action('win.zoom-out', ['<Control>minus', '<Control>KP_Subtract']);
         this.set_accels_for_action('win.zoom-to-fit', ['<Control>0', '<Control>KP_0']);
@@ -61,6 +61,7 @@ class Application extends Adw.Application {
     }
 
     vfunc_shutdown() {
+        this.#editAutosaver.saveNow();
         this.#engine.stop();
         this.#editingSession.close();
         super.vfunc_shutdown();
@@ -75,12 +76,7 @@ class Application extends Adw.Application {
     }
 
     #presentWindow() {
-        const window = this.activeWindow ?? new Window({
-            application: this,
-            editingSession: this.#editingSession,
-            adjustmentValues: this.#adjustmentValues,
-            imageGeometry: this.#imageGeometry,
-        });
+        const window = this.activeWindow ?? new Window({application: this, ...this.#windowServices});
         window.present();
         return window;
     }

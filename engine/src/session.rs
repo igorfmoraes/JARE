@@ -1,8 +1,10 @@
 //! The conversation with the interface: read requests and hand them out.
 //!
-//! Pings are answered straight away by the reading thread. Every other command
-//! goes to the [`WorkerThread`], so a slow command never delays a ping, and the
-//! responses may come back in a different order than the requests.
+//! Pings are answered straight away by the reading thread. Thumbnails go to a
+//! [`WorkerThread`] of their own, and every other command to the one that holds
+//! the open image, so a slow command never delays a ping, filling a library
+//! never delays the photo being edited, and the responses may come back in a
+//! different order than the requests.
 
 use std::io::{self, BufRead, Write};
 use std::sync::mpsc::{self, Sender};
@@ -24,25 +26,50 @@ use crate::worker::WorkerThread;
 /// example because the interface exited.
 pub fn serve(requests: impl BufRead, responses: impl Write + Send + 'static) -> io::Result<()> {
     let responses = ResponseSink::new(responses);
-    let (worker_requests, worker_inbox) = mpsc::channel();
-    let worker = WorkerThread::spawn(worker_inbox, responses.clone());
-    let reading = read_requests(requests, &responses, &worker_requests);
-    drop(worker_requests);
-    let working = worker.join();
-    reading.and(working)
+    let (image_requests, image_inbox) = mpsc::channel();
+    let (thumbnail_requests, thumbnail_inbox) = mpsc::channel();
+    let image_worker = WorkerThread::spawn(image_inbox, responses.clone());
+    let thumbnail_worker = WorkerThread::spawn(thumbnail_inbox, responses.clone());
+    let workers = WorkerInboxes {
+        images: image_requests,
+        thumbnails: thumbnail_requests,
+    };
+    let reading = read_requests(requests, &responses, &workers);
+    drop(workers);
+    let image_work = image_worker.join();
+    let thumbnail_work = thumbnail_worker.join();
+    reading.and(image_work).and(thumbnail_work)
+}
+
+/// Where commands are sent to be worked on.
+struct WorkerInboxes {
+    images: Sender<Request>,
+    thumbnails: Sender<Request>,
+}
+
+impl WorkerInboxes {
+    fn send(&self, request: Request) -> io::Result<()> {
+        let inbox = match request.command {
+            Command::RenderThumbnail(_) => &self.thumbnails,
+            _ => &self.images,
+        };
+        inbox
+            .send(request)
+            .map_err(|_| io::Error::other("a worker thread stopped"))
+    }
 }
 
 fn read_requests(
     requests: impl BufRead,
     responses: &ResponseSink,
-    worker_requests: &Sender<Request>,
+    workers: &WorkerInboxes,
 ) -> io::Result<()> {
     for line in requests.lines() {
         let line = line?;
         if line.trim().is_empty() {
             continue;
         }
-        dispatch(Request::parse(&line), responses, worker_requests)?;
+        dispatch(Request::parse(&line), responses, workers)?;
     }
     Ok(())
 }
@@ -50,7 +77,7 @@ fn read_requests(
 fn dispatch(
     parsed: Result<Request, Response>,
     responses: &ResponseSink,
-    worker_requests: &Sender<Request>,
+    workers: &WorkerInboxes,
 ) -> io::Result<()> {
     match parsed {
         Err(failure) => responses.send(&failure),
@@ -58,9 +85,7 @@ fn dispatch(
             id,
             command: Command::Ping,
         }) => responses.send(&Response::success(id, Reply::pong())),
-        Ok(request) => worker_requests
-            .send(request)
-            .map_err(|_| io::Error::other("the worker thread stopped")),
+        Ok(request) => workers.send(request),
     }
 }
 

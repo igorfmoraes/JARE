@@ -12,7 +12,9 @@ use image::RgbaImage;
 
 use crate::developed_render::render_developed;
 use crate::photo::Photo;
-use crate::protocol::{Command, Failure, PreviewRequest, Reply, Request, Response};
+use crate::protocol::{
+    Command, Failure, PreviewRequest, Reply, Request, Response, ThumbnailRequest,
+};
 use crate::responses::ResponseSink;
 use crate::scaled_previews::ScaledPreviews;
 
@@ -62,14 +64,13 @@ impl Worker {
             Command::Ping => Ok(Reply::pong()),
             Command::OpenImage { path } => self.open_image(&path),
             Command::RenderPreview(preview_request) => self.render_preview(&preview_request),
+            Command::RenderThumbnail(thumbnail_request) => render_thumbnail(&thumbnail_request),
         };
         Response::from_result(request.id, result)
     }
 
     fn open_image(&mut self, path: &Path) -> Result<Reply, Failure> {
-        let photo = Photo::open(path).map_err(|open_error| {
-            Failure::new(format!("Could not open {}: {open_error}", path.display()))
-        })?;
+        let photo = open_photo(path)?;
         let reply = Reply::ImageOpened {
             width_pixels: photo.width_pixels(),
             height_pixels: photo.height_pixels(),
@@ -84,24 +85,44 @@ impl Worker {
             .photo
             .as_ref()
             .ok_or_else(|| Failure::new("No image is open"))?;
-        if request.max_width_pixels == 0 || request.max_height_pixels == 0 {
-            return Err(Failure::new(
-                "The preview must be at least one pixel wide and tall",
-            ));
-        }
-        let preview =
-            render_developed(photo, &mut self.scaled_previews, request).map_err(Failure::new)?;
-        write_frame(&request.output_path, &preview)?;
-        let source_size = (photo.width_pixels(), photo.height_pixels());
-        let (image_width_pixels, image_height_pixels) = request.geometry.output_size(source_size);
-        Ok(Reply::PreviewRendered {
-            width_pixels: preview.width(),
-            height_pixels: preview.height(),
-            stride_bytes: preview.width() * 4,
-            image_width_pixels,
-            image_height_pixels,
-        })
+        render_and_write(photo, &mut self.scaled_previews, request)
     }
+}
+
+/// Decodes an image file without touching the open image.
+fn render_thumbnail(request: &ThumbnailRequest) -> Result<Reply, Failure> {
+    let photo = open_photo(&request.path)?;
+    render_and_write(&photo, &mut ScaledPreviews::default(), &request.preview)
+}
+
+fn open_photo(path: &Path) -> Result<Photo, Failure> {
+    Photo::open(path).map_err(|open_error| {
+        Failure::new(format!("Could not open {}: {open_error}", path.display()))
+    })
+}
+
+/// Renders `photo` as `request` asks, writes the pixels, and describes them.
+fn render_and_write(
+    photo: &Photo,
+    scaled_previews: &mut ScaledPreviews,
+    request: &PreviewRequest,
+) -> Result<Reply, Failure> {
+    if request.max_width_pixels == 0 || request.max_height_pixels == 0 {
+        return Err(Failure::new(
+            "The preview must be at least one pixel wide and tall",
+        ));
+    }
+    let preview = render_developed(photo, scaled_previews, request).map_err(Failure::new)?;
+    write_frame(&request.output_path, &preview)?;
+    let source_size = (photo.width_pixels(), photo.height_pixels());
+    let (image_width_pixels, image_height_pixels) = request.geometry.output_size(source_size);
+    Ok(Reply::PreviewRendered {
+        width_pixels: preview.width(),
+        height_pixels: preview.height(),
+        stride_bytes: preview.width() * 4,
+        image_width_pixels,
+        image_height_pixels,
+    })
 }
 
 fn write_frame(output_path: &Path, preview: &RgbaImage) -> Result<(), Failure> {
@@ -179,5 +200,48 @@ mod tests {
         );
         assert_eq!(frame.len(), 4 * 3 * 4);
         assert_eq!(&frame[..4], &[0, 0, 255, 255]);
+    }
+
+    #[test]
+    fn a_thumbnail_renders_its_file_with_edits_and_leaves_the_open_image_alone() {
+        let image_path = scratch_path("grey.png");
+        let frame_path = scratch_path("thumbnail.rgba");
+        RgbaImage::from_pixel(10, 4, Rgba([100, 100, 100, 255]))
+            .save(&image_path)
+            .unwrap();
+        let mut worker = Worker::default();
+        let thumbnail = ThumbnailRequest {
+            path: image_path.clone(),
+            preview: PreviewRequest {
+                max_width_pixels: 5,
+                max_height_pixels: 5,
+                output_path: frame_path.clone(),
+                adjustments: crate::adjustments::Adjustments {
+                    exposure: 1.0,
+                    ..crate::adjustments::Adjustments::default()
+                },
+                ..PreviewRequest::default()
+            },
+        };
+
+        let rendered = reply(worker.handle(request(Command::RenderThumbnail(Box::new(thumbnail)))));
+        let frame = fs::read(&frame_path).unwrap();
+        let preview = worker.handle(request(Command::RenderPreview(Box::default())));
+        fs::remove_file(image_path).unwrap();
+        fs::remove_file(frame_path).unwrap();
+
+        assert!(matches!(
+            rendered,
+            Reply::PreviewRendered {
+                width_pixels: 5,
+                height_pixels: 2,
+                ..
+            }
+        ));
+        assert!(frame[0] > 100, "the exposure was not applied: {}", frame[0]);
+        assert!(
+            matches!(preview.outcome, crate::protocol::Outcome::Error(_)),
+            "no image should be open"
+        );
     }
 }
