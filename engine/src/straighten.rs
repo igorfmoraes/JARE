@@ -1,15 +1,14 @@
 //! Straightening: turning the image by a small angle, enlarged just enough that
 //! the canvas, which keeps the image's size, has no empty corners.
 
-use std::thread;
-
 use image::{Rgba, RgbaImage};
+
+use crate::rows::for_each_pixel_together;
 
 use crate::protocol::Region;
 
 /// Angles smaller than this leave the image as it is.
 const SMALLEST_ANGLE_DEGREES: f64 = 1e-3;
-const CHANNEL_COUNT: usize = 4;
 /// Above this share of the turned image, the whole of it is rendered instead
 /// of just the part needed. The whole image is what every angle needs, so it
 /// stays remembered while a slider moves.
@@ -113,8 +112,8 @@ impl Straightening {
     /// Draws the output: every output pixel shows the point of `canvas` it
     /// covers, sampled smoothly from `pixels`, a render of `turned`.
     ///
-    /// Output pixels do not depend on each other, so horizontal bands of the
-    /// output are drawn at the same time, one per processor.
+    /// Output pixels do not depend on each other, so rows are drawn on every
+    /// processor at once.
     #[must_use]
     pub fn resample(
         &self,
@@ -138,13 +137,9 @@ impl Straightening {
             pixels,
         };
         let mut output = RgbaImage::new(output_size_pixels.0, output_size_pixels.1);
-        let row_bytes = output_size_pixels.0 as usize * CHANNEL_COUNT;
-        let band_rows = rows_per_band(output_size_pixels.1);
-        let mapping = &mapping;
-        let bands = output
-            .chunks_mut(row_bytes * band_rows)
-            .zip((0..).step_by(band_rows));
-        thread::scope(|scope| draw_bands_together(scope, mapping, bands, row_bytes));
+        for_each_pixel_together(&mut output, |column, row, pixel| {
+            *pixel = mapping.output_pixel(column, row).0;
+        });
         output
     }
 
@@ -170,17 +165,6 @@ struct OutputMapping<'mapping> {
 }
 
 impl OutputMapping<'_> {
-    /// Fills `band`, whole rows of the output starting at `first_row`.
-    fn draw_band(&self, band: &mut [u8], first_row: u32, row_bytes: usize) {
-        let (band_pixels, _) = band.as_chunks_mut::<CHANNEL_COUNT>();
-        let row_pixels = row_bytes / CHANNEL_COUNT;
-        for (index, pixel) in band_pixels.iter_mut().enumerate() {
-            let column = u32::try_from(index % row_pixels).unwrap_or(u32::MAX);
-            let row = first_row + u32::try_from(index / row_pixels).unwrap_or(u32::MAX);
-            *pixel = self.output_pixel(column, row).0;
-        }
-    }
-
     fn output_pixel(&self, column: u32, row: u32) -> Rgba<u8> {
         let canvas_point = (
             f64::from(self.canvas.x_pixels) + (f64::from(column) + 0.5) * self.canvas_step.0,
@@ -193,24 +177,6 @@ impl OutputMapping<'_> {
             (turned_top - f64::from(self.turned.y_pixels)) * self.render_scale.1 - 0.5,
         )
     }
-}
-
-/// Starts one thread per band; the scope waits for all of them.
-fn draw_bands_together<'scope, 'env>(
-    scope: &'scope thread::Scope<'scope, 'env>,
-    mapping: &'env OutputMapping<'env>,
-    bands: impl Iterator<Item = (&'env mut [u8], u32)>,
-    row_bytes: usize,
-) {
-    for (band, first_row) in bands {
-        scope.spawn(move || mapping.draw_band(band, first_row, row_bytes));
-    }
-}
-
-/// Enough rows per band to give every processor one band.
-fn rows_per_band(height_pixels: u32) -> usize {
-    let processor_count = thread::available_parallelism().map_or(1, usize::from);
-    (height_pixels as usize).div_ceil(processor_count).max(1)
 }
 
 fn corners(region: Region) -> [(f64, f64); 4] {

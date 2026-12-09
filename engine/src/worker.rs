@@ -10,12 +10,11 @@ use std::thread::{self, JoinHandle};
 
 use image::RgbaImage;
 
-use crate::develop::develop;
+use crate::developed_render::render_developed;
 use crate::photo::Photo;
 use crate::protocol::{Command, Failure, PreviewRequest, Reply, Request, Response};
 use crate::responses::ResponseSink;
 use crate::scaled_previews::ScaledPreviews;
-use crate::transformed_render::render_region;
 
 /// The running background thread.
 pub struct WorkerThread {
@@ -90,20 +89,11 @@ impl Worker {
                 "The preview must be at least one pixel wide and tall",
             ));
         }
-        let geometry = &request.geometry;
-        let source_size = (photo.width_pixels(), photo.height_pixels());
-        let bounds_pixels = (request.max_width_pixels, request.max_height_pixels);
-        let mut preview = render_region(
-            photo,
-            &mut self.scaled_previews,
-            geometry,
-            request.region,
-            bounds_pixels,
-        )
-        .map_err(Failure::new)?;
-        develop(&request.adjustments, &mut preview);
+        let preview =
+            render_developed(photo, &mut self.scaled_previews, request).map_err(Failure::new)?;
         write_frame(&request.output_path, &preview)?;
-        let (image_width_pixels, image_height_pixels) = geometry.output_size(source_size);
+        let source_size = (photo.width_pixels(), photo.height_pixels());
+        let (image_width_pixels, image_height_pixels) = request.geometry.output_size(source_size);
         Ok(Reply::PreviewRendered {
             width_pixels: preview.width(),
             height_pixels: preview.height(),

@@ -6,18 +6,26 @@
 //! and [`session`] for how they are scheduled.
 
 mod adjustments;
+mod box_blur;
 mod colorfulness;
+mod dehaze;
 mod develop;
+mod developed_render;
 mod geometry;
+mod grain;
+mod local_contrast;
 mod photo;
+mod placement;
 mod protocol;
 mod responses;
+mod rows;
 mod scaled_previews;
 mod session;
 mod srgb;
 mod straighten;
 mod tone_curve;
 mod transformed_render;
+mod vignette;
 mod white_balance;
 mod worker;
 
