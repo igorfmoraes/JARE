@@ -9,6 +9,8 @@
     <file>engine-connection.js</file>
     <file>engine-errors.js</file>
     <file>image-file-types.js</file>
+    <file>editing-session.js</file>
+    <file>preview-frames.js</file>
   </gresource>
   <gresource prefix="/io/github/igorfmoraes/JARE">
     <file>window.ui</file>

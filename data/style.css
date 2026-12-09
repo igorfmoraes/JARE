@@ -1,4 +1,12 @@
-.empty-state:drop(active) {
+.drop-area:drop(active) {
   background-color: color-mix(in srgb, var(--accent-bg-color) 8%, transparent);
   box-shadow: inset 0 0 0 2px var(--accent-color);
+}
+
+.photo-area {
+  background-color: var(--shade-color);
+}
+
+.photo-area > picture {
+  margin: 24px;
 }

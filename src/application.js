@@ -17,14 +17,17 @@ export const Application = GObject.registerClass(
 class Application extends Adw.Application {
     #engine;
     #settings;
+    #editingSession;
 
     /**
      * @param {object} dependencies - the services the application runs on
      * @param {import('./engine.js').Engine} dependencies.engine - the image processing
      *   engine, started with the application and stopped when it quits
      * @param {Gio.Settings} dependencies.settings - the user's preferences
+     * @param {import('./editing-session.js').EditingSession} dependencies.editingSession - the
+     *   image being edited, closed when the application quits
      */
-    constructor({engine, settings}) {
+    constructor({engine, settings, editingSession}) {
         super({
             applicationId: pkg.name,
             flags: Gio.ApplicationFlags.HANDLES_OPEN,
@@ -32,6 +35,7 @@ class Application extends Adw.Application {
         });
         this.#engine = engine;
         this.#settings = settings;
+        this.#editingSession = editingSession;
     }
 
     vfunc_startup() {
@@ -46,6 +50,7 @@ class Application extends Adw.Application {
 
     vfunc_shutdown() {
         this.#engine.stop();
+        this.#editingSession.close();
         super.vfunc_shutdown();
     }
 
@@ -58,7 +63,7 @@ class Application extends Adw.Application {
     }
 
     #presentWindow() {
-        const window = this.activeWindow ?? new Window({application: this});
+        const window = this.activeWindow ?? new Window({application: this, editingSession: this.#editingSession});
         window.present();
         return window;
     }

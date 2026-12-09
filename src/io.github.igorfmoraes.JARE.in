@@ -11,6 +11,7 @@ imports.package.init({
     datadir: '@datadir@',
 });
 pkg.initGettext();
+pkg.initFormat();
 
 // Running the application inside the import promise would block every later
 // promise job, so it is started from an idle callback once the module loads.

@@ -1,0 +1,129 @@
+import Gdk from 'gi://Gdk?version=4.0';
+import Gio from 'gi://Gio';
+import GLib from 'gi://GLib';
+import {programArgs} from 'system';
+
+import {EditingSession} from '../src/editing-session.js';
+import {Engine} from '../src/engine.js';
+import {EngineError} from '../src/engine-errors.js';
+import {PreviewFrames} from '../src/preview-frames.js';
+import {assert, expectRejection, runTestsAndExit, test, waitForSignal} from './harness.js';
+
+const [engineExecutablePath] = programArgs;
+const imageDirectoryPath = GLib.Dir.make_tmp('jare-test-images-XXXXXX');
+const red = [255, 0, 0, 255];
+const blue = [0, 0, 255, 255];
+
+function createImage(name, widthPixels, heightPixels, color) {
+    const pixels = new Uint8Array(widthPixels * heightPixels * 4);
+    for (let offset = 0; offset < pixels.length; offset += 4) {
+        pixels.set(color, offset);
+    }
+    const texture = Gdk.MemoryTexture.new(
+        widthPixels, heightPixels, Gdk.MemoryFormat.R8G8B8A8, new GLib.Bytes(pixels), widthPixels * 4);
+    const path = GLib.build_filenamev([imageDirectoryPath, name]);
+    texture.save_to_png(path);
+    return Gio.File.new_for_path(path);
+}
+
+function removeImageDirectory() {
+    const directory = Gio.File.new_for_path(imageDirectoryPath);
+    const images = directory.enumerate_children('standard::name', Gio.FileQueryInfoFlags.NONE, null);
+    for (const imageInformation of images) {
+        directory.get_child(imageInformation.get_name()).delete(null);
+    }
+    directory.delete(null);
+}
+
+function firstPixel(texture) {
+    const downloader = Gdk.TextureDownloader.new(texture);
+    downloader.set_format(Gdk.MemoryFormat.R8G8B8A8);
+    const [pixels] = downloader.download_bytes();
+    return [...pixels.toArray().slice(0, 4)];
+}
+
+function samePixel(actual, expected) {
+    return actual.every((channel, index) => Math.abs(channel - expected[index]) <= 1);
+}
+
+function directoryIsEmpty(path) {
+    const children = Gio.File.new_for_path(path).enumerate_children('standard::name', Gio.FileQueryInfoFlags.NONE, null);
+    return children.next_file(null) === null;
+}
+
+async function withSession(body) {
+    const engine = new Engine({commandLine: [engineExecutablePath]});
+    const previewFrames = new PreviewFrames();
+    const session = new EditingSession({engine, previewFrames});
+    engine.start();
+    try {
+        await body({engine, previewFrames, session});
+    } finally {
+        engine.stop();
+        session.close();
+    }
+}
+
+test('opening an image shows a preview scaled to fit the bounds', () => withSession(async ({session}) => {
+    const image = createImage('red-8x6.png', 8, 6, red);
+    const previewChanged = waitForSignal(session, 'preview-changed');
+    const wasShown = await session.open(image, {widthPixels: 4, heightPixels: 4});
+    const [preview] = await previewChanged;
+    assert(wasShown, 'the preview was not shown');
+    assert(preview.get_width() === 4 && preview.get_height() === 3,
+        `the preview is ${preview.get_width()}×${preview.get_height()}`);
+    assert(samePixel(firstPixel(preview), red), `the first pixel is ${firstPixel(preview)}`);
+}));
+
+test('frame files are deleted as soon as they are shown', () => withSession(async ({previewFrames, session}) => {
+    const framesDirectoryPath = GLib.path_get_dirname(previewFrames.nextFramePath());
+    await session.open(createImage('blue-2x2.png', 2, 2, blue), {widthPixels: 10, heightPixels: 10});
+    assert(directoryIsEmpty(framesDirectoryPath), 'a frame file was left behind');
+}));
+
+test('opening a file that is not an image fails', () => withSession(async ({session}) => {
+    const notAnImagePath = GLib.build_filenamev([imageDirectoryPath, 'not-an-image.png']);
+    GLib.file_set_contents(notAnImagePath, 'just text');
+    const notAnImage = Gio.File.new_for_path(notAnImagePath);
+    await expectRejection(session.open(notAnImage, {widthPixels: 10, heightPixels: 10}), EngineError);
+}));
+
+test('a newer image abandons the one still loading', () => withSession(async ({session}) => {
+    const shownSizes = [];
+    session.connect('preview-changed', (_session, preview) => shownSizes.push(preview.get_width()));
+    const older = session.open(createImage('red-6x6.png', 6, 6, red), {widthPixels: 10, heightPixels: 10});
+    const newer = session.open(createImage('blue-3x3.png', 3, 3, blue), {widthPixels: 10, heightPixels: 10});
+    const [olderWasShown, newerWasShown] = await Promise.all([older, newer]);
+    assert(!olderWasShown && newerWasShown, `shown: older ${olderWasShown}, newer ${newerWasShown}`);
+    assert(shownSizes.join() === '3', `previews shown: ${shownSizes}`);
+}));
+
+test('a ping is answered while a large image is still loading', () => withSession(async ({engine}) => {
+    const largeImage = createImage('large.png', 6000, 4000, blue);
+    const settledOrder = [];
+    const opening = engine.request({command: 'open_image', path: largeImage.get_path()})
+        .then(() => settledOrder.push('open_image'));
+    const pinging = engine.ping().then(() => settledOrder.push('ping'));
+    await Promise.all([opening, pinging]);
+    assert(settledOrder.join() === 'ping,open_image', `settled in order ${settledOrder}`);
+}));
+
+test('the preview comes back after the engine restarts', () => withSession(async ({engine, session}) => {
+    await session.open(createImage('red-5x5.png', 5, 5, red), {widthPixels: 10, heightPixels: 10});
+    const previewChanged = waitForSignal(session, 'preview-changed');
+    engine.stop();
+    engine.start();
+    engine.emit('restarted');
+    const [preview] = await previewChanged;
+    assert(preview.get_width() === 5, `the preview is ${preview.get_width()} wide`);
+}));
+
+test('closing removes the preview directory', () => {
+    const previewFrames = new PreviewFrames();
+    const framesDirectoryPath = GLib.path_get_dirname(previewFrames.nextFramePath());
+    GLib.file_set_contents(previewFrames.nextFramePath(), 'leftover');
+    previewFrames.remove();
+    assert(!GLib.file_test(framesDirectoryPath, GLib.FileTest.EXISTS), 'the directory is still there');
+});
+
+runTestsAndExit({afterAll: removeImageDirectory});

@@ -2,17 +2,21 @@
 //!
 //! The GJS interface starts this program as a child process and talks to it with
 //! one JSON message per line: requests on standard input, responses on standard
-//! output. Diagnostics go to standard error. See [`protocol`] for the messages.
+//! output. Diagnostics go to standard error. See [`protocol`] for the messages
+//! and [`session`] for how they are scheduled.
 
+mod photo;
 mod protocol;
+mod responses;
 mod session;
+mod worker;
 
 use std::io;
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
     let requests = io::stdin().lock();
-    let responses = io::stdout().lock();
+    let responses = io::stdout();
     match session::serve(requests, responses) {
         Ok(()) => ExitCode::SUCCESS,
         Err(io_error) => {

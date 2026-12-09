@@ -5,7 +5,9 @@ import Gio from 'gi://Gio';
 
 import {Application} from './application.js';
 import {engineExecutablePath} from './config.js';
+import {EditingSession} from './editing-session.js';
 import {Engine} from './engine.js';
+import {PreviewFrames} from './preview-frames.js';
 
 /**
  * Starts JARE and blocks until the application quits.
@@ -16,6 +18,7 @@ import {Engine} from './engine.js';
 export function main(commandLineArguments) {
     const engine = new Engine({commandLine: [engineExecutablePath]});
     const settings = new Gio.Settings({schemaId: pkg.name});
-    const application = new Application({engine, settings});
+    const editingSession = new EditingSession({engine, previewFrames: new PreviewFrames()});
+    const application = new Application({engine, settings, editingSession});
     return application.run(commandLineArguments);
 }

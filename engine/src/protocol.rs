@@ -2,11 +2,20 @@
 //!
 //! Every message is a single line of JSON. The interface sends a [`Request`] and
 //! the engine answers with exactly one [`Response`] carrying the same `id`.
+//! Responses may arrive in a different order than their requests.
 //!
 //! ```json
 //! {"id": 1, "command": "ping"}
 //! {"id": 1, "result": {"reply": "pong", "version": "0.1.0"}}
+//! {"id": 2, "command": "open_image", "path": "/home/me/photo.jpg"}
+//! {"id": 2, "result": {"reply": "image_opened", "width_pixels": 6000, "height_pixels": 4000}}
+//! {"id": 3, "command": "render_preview", "max_width_pixels": 2560, "max_height_pixels": 1440,
+//!  "output_path": "/tmp/jare-previews-1/frame-3.rgba"}
+//! {"id": 3, "result": {"reply": "preview_rendered", "width_pixels": 2160, "height_pixels": 1440,
+//!  "stride_bytes": 8640}}
 //! ```
+
+use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
@@ -24,8 +33,24 @@ pub struct Request {
 #[derive(Debug, Deserialize, PartialEq, Eq)]
 #[serde(tag = "command", rename_all = "snake_case")]
 pub enum Command {
-    /// Checks that the engine is alive and responsive.
+    /// Checks that the engine is alive and responsive. Answered right away, even
+    /// while other commands are still running.
     Ping,
+    /// Decodes an image file and makes it the one every later command works on.
+    OpenImage {
+        /// The image file to open.
+        path: PathBuf,
+    },
+    /// Renders the open image, scaled down to fit the given size, and writes it
+    /// to `output_path` as rows of 8-bit RGBA pixels with no header.
+    RenderPreview {
+        /// The widest the preview may be.
+        max_width_pixels: u32,
+        /// The tallest the preview may be.
+        max_height_pixels: u32,
+        /// Where to write the pixels. The interface owns the file from then on.
+        output_path: PathBuf,
+    },
 }
 
 /// The engine's answer to one [`Request`].
@@ -58,6 +83,22 @@ pub enum Reply {
         /// The engine version, so the interface can detect a mismatched build.
         version: String,
     },
+    /// Answer to [`Command::OpenImage`]: the size of the image, upright.
+    ImageOpened {
+        /// The width of the full-size image.
+        width_pixels: u32,
+        /// The height of the full-size image.
+        height_pixels: u32,
+    },
+    /// Answer to [`Command::RenderPreview`]: how to read the pixels written.
+    PreviewRendered {
+        /// The width of the preview.
+        width_pixels: u32,
+        /// The height of the preview.
+        height_pixels: u32,
+        /// The distance from the start of one row to the start of the next.
+        stride_bytes: u32,
+    },
 }
 
 /// Why a request failed, in words meant for logs rather than for users.
@@ -65,6 +106,25 @@ pub enum Reply {
 pub struct Failure {
     /// A human-readable description of the problem.
     pub message: String,
+}
+
+impl Reply {
+    /// The answer to [`Command::Ping`].
+    #[must_use]
+    pub fn pong() -> Self {
+        Self::Pong {
+            version: env!("CARGO_PKG_VERSION").to_owned(),
+        }
+    }
+}
+
+impl Failure {
+    /// Describes why a request failed.
+    pub fn new(message: impl Into<String>) -> Self {
+        Self {
+            message: message.into(),
+        }
+    }
 }
 
 impl Request {
@@ -77,9 +137,7 @@ impl Request {
     pub fn parse(line: &str) -> Result<Self, Response> {
         serde_json::from_str(line).map_err(|parse_error| Response {
             id: Self::recover_id(line),
-            outcome: Outcome::Error(Failure {
-                message: parse_error.to_string(),
-            }),
+            outcome: Outcome::Error(Failure::new(parse_error.to_string())),
         })
     }
 
@@ -96,6 +154,19 @@ impl Response {
         Self {
             id: Some(id),
             outcome: Outcome::Result(reply),
+        }
+    }
+
+    /// Builds the response to the request with the given `id` from the outcome
+    /// of running its command.
+    #[must_use]
+    pub fn from_result(id: u64, result: Result<Reply, Failure>) -> Self {
+        Self {
+            id: Some(id),
+            outcome: match result {
+                Ok(reply) => Outcome::Result(reply),
+                Err(failure) => Outcome::Error(failure),
+            },
         }
     }
 
@@ -159,5 +230,40 @@ mod tests {
         let encoded: serde_json::Value = serde_json::from_str(&response.to_json_line()).unwrap();
         assert_eq!(encoded["id"], serde_json::Value::Null);
         assert!(encoded["error"]["message"].is_string());
+    }
+
+    #[test]
+    fn parses_render_preview() {
+        let request = Request::parse(
+            r#"{"id": 4, "command": "render_preview", "max_width_pixels": 640,
+                "max_height_pixels": 480, "output_path": "/tmp/frame.rgba"}"#,
+        );
+        assert_eq!(
+            request,
+            Ok(Request {
+                id: 4,
+                command: Command::RenderPreview {
+                    max_width_pixels: 640,
+                    max_height_pixels: 480,
+                    output_path: PathBuf::from("/tmp/frame.rgba"),
+                }
+            })
+        );
+    }
+
+    #[test]
+    fn preview_rendered_encodes_as_documented() {
+        let response = Response::from_result(
+            3,
+            Ok(Reply::PreviewRendered {
+                width_pixels: 2,
+                height_pixels: 1,
+                stride_bytes: 8,
+            }),
+        );
+        assert_eq!(
+            response.to_json_line(),
+            r#"{"id":3,"result":{"reply":"preview_rendered","width_pixels":2,"height_pixels":1,"stride_bytes":8}}"#
+        );
     }
 }

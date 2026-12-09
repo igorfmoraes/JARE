@@ -1,16 +1,11 @@
 import GLib from 'gi://GLib';
-import {exit, programArgs} from 'system';
+import {programArgs} from 'system';
 
 import {Engine} from '../src/engine.js';
 import {EngineError, EngineUnavailableError} from '../src/engine-errors.js';
+import {assert, expectRejection, runTestsAndExit, test, waitForSignal} from './harness.js';
 
 const [engineExecutablePath, fakeEnginesDirectory] = programArgs;
-const signalTimeoutMilliseconds = 5000;
-const tests = [];
-
-function test(name, body) {
-    tests.push({name, body});
-}
 
 function fakeEngine(scriptName) {
     return [GLib.build_filenamev([fakeEnginesDirectory, scriptName])];
@@ -22,37 +17,6 @@ async function withEngine(options, body) {
         await body(engine);
     } finally {
         engine.stop();
-    }
-}
-
-function waitForSignal(emitter, signalName) {
-    return new Promise((resolve, reject) => {
-        const timeoutSourceId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, signalTimeoutMilliseconds, () => {
-            emitter.disconnect(handlerId);
-            reject(new Error(`'${signalName}' was not emitted`));
-            return GLib.SOURCE_REMOVE;
-        });
-        const handlerId = emitter.connect(signalName, () => {
-            GLib.source_remove(timeoutSourceId);
-            emitter.disconnect(handlerId);
-            resolve();
-        });
-    });
-}
-
-async function expectRejection(promise, errorType) {
-    try {
-        await promise;
-    } catch (error) {
-        assert(error instanceof errorType, `expected ${errorType.name}, got ${error}`);
-        return;
-    }
-    throw new Error(`expected a rejection with ${errorType.name}`);
-}
-
-function assert(condition, message) {
-    if (!condition) {
-        throw new Error(message);
     }
 }
 
@@ -134,25 +98,4 @@ test('stop kills an engine that ignores its closed input', () => withEngine(
         assert(elapsedSeconds < 3, `stop took ${elapsedSeconds} seconds`);
     }));
 
-async function runTests() {
-    let failureCount = 0;
-    for (const {name, body} of tests) {
-        try {
-            await body();
-            print(`ok - ${name}`);
-        } catch (error) {
-            failureCount++;
-            print(`not ok - ${name}: ${error.message}`);
-        }
-    }
-    print(`${tests.length - failureCount} passed, ${failureCount} failed`);
-    return failureCount === 0 ? 0 : 1;
-}
-
-let exitStatus = 1;
-const mainLoop = new GLib.MainLoop(null, false);
-runTests().then(status => {
-    exitStatus = status;
-}).finally(() => mainLoop.quit());
-mainLoop.run();
-exit(exitStatus);
+runTestsAndExit();
