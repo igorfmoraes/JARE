@@ -9,23 +9,73 @@
     <property name="width-request">360</property>
     <property name="height-request">294</property>
     <property name="content">
-      <object class="AdwToolbarView">
-        <child type="top">
-          <object class="AdwHeaderBar">
-            <child type="end">
-              <object class="GtkMenuButton">
-                <property name="primary">True</property>
-                <property name="icon-name">open-menu-symbolic</property>
-                <property name="tooltip-text" translatable="yes">Main Menu</property>
-                <property name="menu-model">primary_menu</property>
+      <object class="AdwToastOverlay" id="toast_overlay">
+        <property name="child">
+          <object class="AdwToolbarView">
+            <child type="top">
+              <object class="AdwHeaderBar">
+                <child type="end">
+                  <object class="GtkMenuButton">
+                    <property name="primary">True</property>
+                    <property name="icon-name">open-menu-symbolic</property>
+                    <property name="tooltip-text" translatable="yes">Main Menu</property>
+                    <property name="menu-model">primary_menu</property>
+                  </object>
+                </child>
               </object>
             </child>
+            <property name="content">
+              <object class="AdwStatusPage" id="empty_state">
+                <property name="icon-name">image-x-generic-symbolic</property>
+                <property name="title" translatable="yes">Open an Image</property>
+                <property name="description" translatable="yes">Drag and drop images here</property>
+                <style>
+                  <class name="empty-state"/>
+                </style>
+                <property name="child">
+                  <object class="GtkButton">
+                    <property name="label" translatable="yes">_Open…</property>
+                    <property name="use-underline">True</property>
+                    <property name="halign">center</property>
+                    <property name="action-name">win.open</property>
+                    <style>
+                      <class name="pill"/>
+                      <class name="suggested-action"/>
+                    </style>
+                  </object>
+                </property>
+              </object>
+            </property>
           </object>
-        </child>
+        </property>
       </object>
     </property>
   </template>
   <menu id="primary_menu">
+    <section>
+      <attribute name="label" translatable="yes">Style</attribute>
+      <item>
+        <attribute name="label" translatable="yes">_Follow System</attribute>
+        <attribute name="action">app.color-scheme</attribute>
+        <attribute name="target">default</attribute>
+      </item>
+      <item>
+        <attribute name="label" translatable="yes">_Light</attribute>
+        <attribute name="action">app.color-scheme</attribute>
+        <attribute name="target">light</attribute>
+      </item>
+      <item>
+        <attribute name="label" translatable="yes">_Dark</attribute>
+        <attribute name="action">app.color-scheme</attribute>
+        <attribute name="target">dark</attribute>
+      </item>
+    </section>
+    <section>
+      <item>
+        <attribute name="label" translatable="yes">_Open…</attribute>
+        <attribute name="action">win.open</attribute>
+      </item>
+    </section>
     <section>
       <item>
         <attribute name="label" translatable="yes">_About JARE</attribute>

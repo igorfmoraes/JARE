@@ -1,6 +1,7 @@
 import 'gi://Gdk?version=4.0';
 import 'gi://Gtk?version=4.0';
 import 'gi://Adw?version=1';
+import Gio from 'gi://Gio';
 
 import {Application} from './application.js';
 import {engineExecutablePath} from './config.js';
@@ -14,6 +15,7 @@ import {Engine} from './engine.js';
  */
 export function main(commandLineArguments) {
     const engine = new Engine({commandLine: [engineExecutablePath]});
-    const application = new Application({engine});
+    const settings = new Gio.Settings({schemaId: pkg.name});
+    const application = new Application({engine, settings});
     return application.run(commandLineArguments);
 }

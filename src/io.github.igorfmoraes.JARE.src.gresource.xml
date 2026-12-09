@@ -8,6 +8,7 @@
     <file>engine.js</file>
     <file>engine-connection.js</file>
     <file>engine-errors.js</file>
+    <file>image-file-types.js</file>
   </gresource>
   <gresource prefix="/io/github/igorfmoraes/JARE">
     <file>window.ui</file>

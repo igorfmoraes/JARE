@@ -5,25 +5,33 @@ import Gtk from 'gi://Gtk';
 
 import {Window} from './window.js';
 
+const colorSchemes = Object.freeze({
+    default: Adw.ColorScheme.DEFAULT,
+    light: Adw.ColorScheme.FORCE_LIGHT,
+    dark: Adw.ColorScheme.FORCE_DARK,
+});
 const developerName = 'igorfmoraes';
 const websiteUrl = 'https://github.com/igorfmoraes/JARE';
 
 export const Application = GObject.registerClass(
 class Application extends Adw.Application {
     #engine;
+    #settings;
 
     /**
      * @param {object} dependencies - the services the application runs on
      * @param {import('./engine.js').Engine} dependencies.engine - the image processing
      *   engine, started with the application and stopped when it quits
+     * @param {Gio.Settings} dependencies.settings - the user's preferences
      */
-    constructor({engine}) {
+    constructor({engine, settings}) {
         super({
             applicationId: pkg.name,
-            flags: Gio.ApplicationFlags.DEFAULT_FLAGS,
+            flags: Gio.ApplicationFlags.HANDLES_OPEN,
             resourceBasePath: '/io/github/igorfmoraes/JARE',
         });
         this.#engine = engine;
+        this.#settings = settings;
     }
 
     vfunc_startup() {
@@ -31,6 +39,8 @@ class Application extends Adw.Application {
         this.#addAction('quit', () => this.quit(), ['<Control>q']);
         this.#addAction('about', () => this.#presentAboutDialog());
         this.set_accels_for_action('window.close', ['<Control>w']);
+        this.set_accels_for_action('win.open', ['<Control>o']);
+        this.#followColorSchemeSetting();
         this.#startEngine();
     }
 
@@ -40,8 +50,27 @@ class Application extends Adw.Application {
     }
 
     vfunc_activate() {
+        this.#presentWindow();
+    }
+
+    vfunc_open(files) {
+        this.#presentWindow().openImages(files);
+    }
+
+    #presentWindow() {
         const window = this.activeWindow ?? new Window({application: this});
         window.present();
+        return window;
+    }
+
+    #followColorSchemeSetting() {
+        this.add_action(this.#settings.create_action('color-scheme'));
+        this.#settings.connect('changed::color-scheme', () => this.#applyColorScheme());
+        this.#applyColorScheme();
+    }
+
+    #applyColorScheme() {
+        this.styleManager.colorScheme = colorSchemes[this.#settings.get_string('color-scheme')];
     }
 
     async #startEngine() {

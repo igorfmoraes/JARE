@@ -26,3 +26,21 @@ if appstreamcli.found()
 endif
 
 install_subdir('icons/hicolor', install_dir: get_option('datadir') / 'icons')
+
+gnome.compile_resources(
+  application_id + '.data',
+  application_id + '.data.gresource.xml',
+  gresource_bundle: true,
+  install: true,
+  install_dir: pkgdatadir,
+)
+
+install_data(
+  application_id + '.gschema.xml',
+  install_dir: get_option('datadir') / 'glib-2.0' / 'schemas',
+)
+
+glib_compile_schemas = find_program('glib-compile-schemas', required: false)
+if glib_compile_schemas.found()
+  test('Validate schema file', glib_compile_schemas, args: ['--strict', '--dry-run', meson.current_source_dir()])
+endif
