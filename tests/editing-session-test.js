@@ -146,6 +146,15 @@ test('changing an adjustment renders a new preview with it applied', () => withS
     assert(redLevel > 130, `one stop brighter gave a level of ${redLevel}`);
 }));
 
+test('the Color sliders reach the engine', () => withSession(async ({session, adjustmentValues}) => {
+    await session.open(createImage('red-4x4.png', 4, 4, red), {widthPixels: 10, heightPixels: 10});
+    const previewChanged = waitForSignal(session, 'preview-changed');
+    adjustmentValues.set('saturation', -100);
+    const [preview] = await previewChanged;
+    const [redLevel, greenLevel, blueLevel] = firstPixel(preview);
+    assert(redLevel === greenLevel && greenLevel === blueLevel, `no saturation gave ${redLevel}, ${greenLevel}, ${blueLevel}`);
+}));
+
 test('quick changes are rendered once, with the latest values', () => withSession(async ({session, adjustmentValues}) => {
     await session.open(createImage('grey-6x6.png', 6, 6, grey), {widthPixels: 10, heightPixels: 10});
     const levels = [];

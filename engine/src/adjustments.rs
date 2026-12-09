@@ -2,6 +2,9 @@
 
 use serde::Deserialize;
 
+/// How far most sliders go each way from zero.
+pub const SLIDER_RANGE: f32 = 100.0;
+
 /// Every slider value the engine knows how to apply. A slider left out of a
 /// request is at its default, which changes nothing; sliders the engine does not
 /// apply yet are ignored.
@@ -20,4 +23,12 @@ pub struct Adjustments {
     pub whites: f32,
     /// From −100 to +100: moves the point that becomes pure black.
     pub blacks: f32,
+    /// From −100, cooler and bluer, to +100, warmer and yellower.
+    pub temperature: f32,
+    /// From −100, greener, to +100, more magenta.
+    pub tint: f32,
+    /// From −100 to +100: mostly changes how colorful muted colors are.
+    pub vibrance: f32,
+    /// From −100, black and white, to +100: changes how colorful every color is.
+    pub saturation: f32,
 }

@@ -8,11 +8,11 @@ use std::path::Path;
 use std::sync::mpsc::Receiver;
 use std::thread::{self, JoinHandle};
 
+use crate::develop::develop;
 use crate::photo::Photo;
 use crate::protocol::{Command, Failure, PreviewRequest, Reply, Request, Response};
 use crate::responses::ResponseSink;
 use crate::scaled_previews::ScaledPreviews;
-use crate::tone_curve::ToneCurve;
 
 /// The running background thread.
 pub struct WorkerThread {
@@ -92,7 +92,7 @@ impl Worker {
             .scaled_previews
             .get(photo, request.region, bounds_pixels)
             .map_err(Failure::new)?;
-        ToneCurve::new(&request.adjustments).apply(&mut preview);
+        develop(&request.adjustments, &mut preview);
         let output_path = &request.output_path;
         fs::write(output_path, preview.as_raw()).map_err(|write_error| {
             Failure::new(format!(

@@ -6,12 +6,16 @@
 //! and [`session`] for how they are scheduled.
 
 mod adjustments;
+mod colorfulness;
+mod develop;
 mod photo;
 mod protocol;
 mod responses;
 mod scaled_previews;
 mod session;
+mod srgb;
 mod tone_curve;
+mod white_balance;
 mod worker;
 
 use std::io;

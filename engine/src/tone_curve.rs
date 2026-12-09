@@ -1,44 +1,52 @@
-//! The Light panel: exposure, contrast, highlights, shadows, whites and blacks.
+//! The Light panel and white balance: exposure, contrast, highlights, shadows,
+//! whites, blacks, temperature and tint.
 //!
 //! All of them change each channel value on its own, whatever the pixel around
-//! it, so together they make one curve from input level to output level. The
-//! curve is worked out once for the 256 possible levels, and applying it is a
-//! table lookup per channel.
+//! it, so together they make one curve per channel from input level to output
+//! level. White balance is why the three curves differ. Each curve is worked out
+//! once for the 256 possible levels, and applying it is a table lookup.
 
-use image::RgbaImage;
+use image::{Rgba, RgbaImage};
 
-use crate::adjustments::Adjustments;
+use crate::adjustments::{Adjustments, SLIDER_RANGE};
+use crate::srgb;
+use crate::white_balance;
 
 /// How far the black point moves, as a share of the whole range, at ±100 blacks.
 const BLACK_POINT_RANGE: f32 = 0.1;
 /// How far the white point moves, as a share of the whole range, at ±100 whites.
 const WHITE_POINT_RANGE: f32 = 0.2;
-const SLIDER_RANGE: f32 = 100.0;
-const LEVEL_COUNT: usize = 256;
-const MAXIMUM_LEVEL: f32 = 255.0;
 
-/// The output level for every input level.
+type LevelTable = [u8; 256];
+
+/// The output level for every input level, for red, green and blue.
 pub struct ToneCurve {
-    table: [u8; LEVEL_COUNT],
+    tables: [LevelTable; 3],
 }
 
 impl ToneCurve {
-    /// Works out the curve that applies the Light panel's sliders.
+    /// Works out the curves that apply the Light panel's sliders and the white balance.
     #[must_use]
     pub fn new(adjustments: &Adjustments) -> Self {
         let shape = CurveShape::from(adjustments);
-        let table = std::array::from_fn(|index| encode_level(shape.map(decode_level(index))));
-        Self { table }
+        let tables =
+            white_balance::channel_gains(adjustments).map(|channel_gain| shape.table(channel_gain));
+        Self { tables }
     }
 
-    /// Replaces each red, green and blue value by its level on the curve.
-    /// Transparency is left alone.
+    /// Replaces each red, green and blue value by its level on that channel's
+    /// curve. Transparency is left alone.
     pub fn apply(&self, pixels: &mut RgbaImage) {
-        let color_channels = pixels
-            .pixels_mut()
-            .flat_map(|pixel| pixel.0.iter_mut().take(3));
-        for channel in color_channels {
-            *channel = self.table[usize::from(*channel)];
+        for pixel in pixels.pixels_mut() {
+            self.map_pixel(pixel);
+        }
+    }
+}
+
+impl ToneCurve {
+    fn map_pixel(&self, pixel: &mut Rgba<u8>) {
+        for (channel, table) in pixel.0.iter_mut().zip(&self.tables) {
+            *channel = table[usize::from(*channel)];
         }
     }
 }
@@ -68,11 +76,20 @@ impl From<&Adjustments> for CurveShape {
 }
 
 impl CurveShape {
-    /// Exposure works on light, so it is applied after undoing the sRGB encoding.
-    /// The other sliders work on how bright things look, so they are applied to
-    /// the encoded level, as photographers' tone curves are.
-    fn map(&self, level: f32) -> f32 {
-        let exposed = linear_to_srgb((srgb_to_linear(level) * self.exposure_gain).min(1.0));
+    fn table(&self, channel_gain: f32) -> LevelTable {
+        std::array::from_fn(|index| {
+            let level = srgb::level_to_fraction(u8::try_from(index).unwrap_or(u8::MAX));
+            srgb::fraction_to_level(self.map(level, channel_gain))
+        })
+    }
+
+    /// Exposure and white balance work on light, so they are applied after
+    /// undoing the sRGB encoding. The other sliders work on how bright things
+    /// look, so they are applied to the encoded level, as photographers' tone
+    /// curves are.
+    fn map(&self, level: f32, channel_gain: f32) -> f32 {
+        let light = srgb::decode(level) * self.exposure_gain * channel_gain;
+        let exposed = srgb::encode(light.min(1.0));
         let levelled =
             ((exposed - self.black_point) / (self.white_point - self.black_point)).clamp(0.0, 1.0);
         let toned = levelled
@@ -100,49 +117,21 @@ fn with_contrast(level: f32, contrast: f32) -> f32 {
     level + contrast * (s_curve - level)
 }
 
-fn srgb_to_linear(level: f32) -> f32 {
-    if level <= 0.040_45 {
-        level / 12.92
-    } else {
-        ((level + 0.055) / 1.055).powf(2.4)
-    }
-}
-
-fn linear_to_srgb(light: f32) -> f32 {
-    if light <= 0.003_130_8 {
-        light * 12.92
-    } else {
-        1.055 * light.powf(1.0 / 2.4) - 0.055
-    }
-}
-
-fn decode_level(index: usize) -> f32 {
-    f32::from(u8::try_from(index).unwrap_or(u8::MAX)) / MAXIMUM_LEVEL
-}
-
-#[allow(
-    clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
-    reason = "the value is clamped to 0..=255 before the conversion"
-)]
-fn encode_level(level: f32) -> u8 {
-    (level.clamp(0.0, 1.0) * MAXIMUM_LEVEL).round() as u8
-}
-
 #[cfg(test)]
 mod tests {
-    use image::Rgba;
-
     use super::*;
 
     fn level_after(adjustments: Adjustments, level: u8) -> u8 {
-        ToneCurve::new(&adjustments).table[usize::from(level)]
+        ToneCurve::new(&adjustments).tables[1][usize::from(level)]
     }
 
     #[test]
     fn default_sliders_change_nothing() {
         let curve = ToneCurve::new(&Adjustments::default());
-        let unchanged = (0..=u8::MAX).all(|level| curve.table[usize::from(level)] == level);
+        let unchanged = curve
+            .tables
+            .iter()
+            .all(|table| (0..=u8::MAX).all(|level| table[usize::from(level)] == level));
         assert!(unchanged);
     }
 
@@ -155,8 +144,8 @@ mod tests {
             },
             100,
         );
-        let light_ratio =
-            srgb_to_linear(decode_level(usize::from(brighter))) / srgb_to_linear(decode_level(100));
+        let light_ratio = srgb::decode(srgb::level_to_fraction(brighter))
+            / srgb::decode(srgb::level_to_fraction(100));
         assert!(
             (light_ratio - 2.0).abs() < 0.05,
             "the light was multiplied by {light_ratio}"
@@ -240,10 +229,20 @@ mod tests {
                 ..Adjustments::default()
             });
             assert!(
-                curve.table.is_sorted(),
+                curve.tables.iter().all(|table| table.is_sorted()),
                 "contrast {contrast}, shadows {shadows}"
             );
         }
+    }
+
+    #[test]
+    fn warmer_light_makes_a_grey_warm() {
+        let curve = ToneCurve::new(&Adjustments {
+            temperature: 70.0,
+            ..Adjustments::default()
+        });
+        let [red, _, blue] = curve.tables.map(|table| table[128]);
+        assert!(red > 128 && blue < 128, "red {red}, blue {blue}");
     }
 
     #[test]

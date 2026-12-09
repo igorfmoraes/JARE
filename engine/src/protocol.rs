@@ -14,7 +14,7 @@
 //! {"id": 4, "command": "render_preview", "max_width_pixels": 800, "max_height_pixels": 600,
 //!  "output_path": "/tmp/jare-previews-1/frame-4.rgba",
 //!  "region": {"x_pixels": 1200, "y_pixels": 900, "width_pixels": 800, "height_pixels": 600},
-//!  "adjustments": {"exposure": 0.5, "contrast": 20}}
+//!  "adjustments": {"exposure": 0.5, "contrast": 20, "temperature": -15, "vibrance": 30}}
 //! {"id": 3, "result": {"reply": "preview_rendered", "width_pixels": 2160, "height_pixels": 1440,
 //!  "stride_bytes": 8640}}
 //! ```
