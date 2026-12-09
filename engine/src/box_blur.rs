@@ -38,6 +38,84 @@ impl Plane {
         }
     }
 
+    /// The plane of `transform(value)` for every value.
+    #[must_use]
+    pub fn mapped(&self, transform: impl Fn(f32) -> f32 + Sync) -> Self {
+        self.combined(self, |value, _| transform(value))
+    }
+
+    /// The plane of `combine(value, other value)` for every pair of values at
+    /// the same place in this plane and `other`, which has the same size.
+    #[must_use]
+    pub fn combined(&self, other: &Self, combine: impl Fn(f32, f32) -> f32 + Sync) -> Self {
+        let mut values = vec![0.0; self.values.len()];
+        for_each_row_together(&mut values, self.width, |row, row_values| {
+            let start = row * self.width;
+            let rows = (
+                &self.values[start..][..self.width],
+                &other.values[start..][..self.width],
+            );
+            combine_row(row_values, rows, &combine);
+        });
+        Self { values, ..*self }
+    }
+
+    /// The plane shrunk `step` times in each direction, every value the
+    /// average of the block of up to `step` by `step` values it covers.
+    #[must_use]
+    pub fn reduced(&self, step: usize) -> Self {
+        if step == 1 {
+            return self.clone();
+        }
+        let (width, height) = (self.width.div_ceil(step), self.height.div_ceil(step));
+        let mut values = vec![0.0; width * height];
+        for_each_row_together(&mut values, width, |row, row_values| {
+            let source_rows = self
+                .values
+                .chunks_exact(self.width)
+                .skip(row * step)
+                .take(step);
+            average_blocks(row_values, source_rows, step);
+        });
+        Self {
+            width,
+            height,
+            values,
+        }
+    }
+
+    /// The plane, reduced `step` times by [`Plane::reduced`], grown back to
+    /// `size`, blending smoothly between its values.
+    #[must_use]
+    pub fn enlarged(&self, step: usize, (width, height): (usize, usize)) -> Self {
+        if step == 1 {
+            return self.clone();
+        }
+        let column_taps: Vec<Tap> = (0..width)
+            .map(|column| Tap::new(column, step, self.width))
+            .collect();
+        let mut values = vec![0.0; width * height];
+        for_each_row_together(&mut values, width, |row, row_values| {
+            let row_tap = Tap::new(row, step, self.height);
+            let upper = &self.values[row_tap.before * self.width..][..self.width];
+            let lower = &self.values[row_tap.after * self.width..][..self.width];
+            enlarge_row(row_values, (upper, lower, row_tap.progress), &column_taps);
+        });
+        Self {
+            width,
+            height,
+            values,
+        }
+    }
+
+    #[must_use]
+    pub fn filled(&self, value: f32) -> Self {
+        Self {
+            values: vec![value; self.values.len()],
+            ..*self
+        }
+    }
+
     /// Blurs the plane about as much as a Gaussian blur with a standard
     /// deviation of `radius_pixels`. Past the edges, the edge values repeat.
     #[must_use]
@@ -55,6 +133,84 @@ impl Plane {
 fn measure_row(row_values: &mut [f32], row_pixels: &[Pixel], measure: &impl Fn(Pixel) -> f32) {
     for (value, pixel) in row_values.iter_mut().zip(row_pixels) {
         *value = measure(*pixel);
+    }
+}
+
+fn combine_row(
+    combined: &mut [f32],
+    (values, other_values): (&[f32], &[f32]),
+    combine: &impl Fn(f32, f32) -> f32,
+) {
+    let pairs = values.iter().zip(other_values);
+    for (result, (value, other_value)) in combined.iter_mut().zip(pairs) {
+        *result = combine(*value, *other_value);
+    }
+}
+
+/// Fills `averages` with the average of every `step` wide block of `rows`.
+#[allow(
+    clippy::cast_precision_loss,
+    reason = "blocks hold far fewer than 2^24 values"
+)]
+fn average_blocks<'rows>(
+    averages: &mut [f32],
+    rows: impl Iterator<Item = &'rows [f32]>,
+    step: usize,
+) {
+    let mut counts = vec![0_usize; averages.len()];
+    for row_values in rows {
+        add_blocks(averages, &mut counts, row_values, step);
+    }
+    for (average, count) in averages.iter_mut().zip(counts) {
+        *average /= count as f32;
+    }
+}
+
+fn add_blocks(sums: &mut [f32], counts: &mut [usize], row_values: &[f32], step: usize) {
+    let blocks = row_values
+        .chunks(step)
+        .zip(sums.iter_mut().zip(counts.iter_mut()));
+    for (block, (sum, count)) in blocks {
+        *sum += block.iter().sum::<f32>();
+        *count += block.len();
+    }
+}
+
+/// Where an enlarged position falls between two values of the reduced plane.
+struct Tap {
+    before: usize,
+    after: usize,
+    progress: f32,
+}
+
+impl Tap {
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        clippy::cast_precision_loss,
+        reason = "positions are small and clamped to the plane"
+    )]
+    fn new(position: usize, step: usize, reduced_length: usize) -> Self {
+        let last = (reduced_length - 1) as f32;
+        let reduced_position = (((position as f32 + 0.5) / step as f32) - 0.5).clamp(0.0, last);
+        let before = reduced_position.floor() as usize;
+        Self {
+            before,
+            after: (before + 1).min(reduced_length - 1),
+            progress: reduced_position - reduced_position.floor(),
+        }
+    }
+}
+
+fn enlarge_row(
+    row_values: &mut [f32],
+    (upper, lower, row_progress): (&[f32], &[f32], f32),
+    column_taps: &[Tap],
+) {
+    for (value, tap) in row_values.iter_mut().zip(column_taps) {
+        let top = upper[tap.before] + (upper[tap.after] - upper[tap.before]) * tap.progress;
+        let bottom = lower[tap.before] + (lower[tap.after] - lower[tap.before]) * tap.progress;
+        *value = top + (bottom - top) * row_progress;
     }
 }
 
@@ -88,14 +244,32 @@ fn blur_row(row_values: &mut [f32], half_width: usize) {
     }
 }
 
-/// Fills `padded` with `row_values` and `half_width + 1` copies of each edge value
-/// on its side, so the running sum never reads past the ends.
+/// Fills `padded` with `row_values` and `half_width + 1` more values on each
+/// side, so the running sum never reads past the ends.
+///
+/// The values past an end mirror those before it. Repeating the edge value
+/// instead would give that single value, and its noise, as much weight as a
+/// whole neighborhood, and effects that compare a pixel with its surroundings
+/// would then show a noisy band along the edges of the image.
 fn pad_row(padded: &mut Vec<f32>, row_values: &[f32], half_width: usize) {
-    let (first, last) = (row_values[0], row_values[row_values.len() - 1]);
+    let margin = (half_width + 1).cast_signed();
+    let length = row_values.len().cast_signed();
     padded.clear();
-    padded.extend(std::iter::repeat_n(first, half_width + 1));
-    padded.extend_from_slice(row_values);
-    padded.extend(std::iter::repeat_n(last, half_width + 1));
+    padded.extend(
+        (-margin..length + margin).map(|index| row_values[mirrored(index, row_values.len())]),
+    );
+}
+
+/// The index that `index`, which may lie past either end of `length` values,
+/// mirrors to: −1 is 1 and `length` is `length − 2`.
+fn mirrored(index: isize, length: usize) -> usize {
+    let last = length.cast_signed() - 1;
+    let reflected = if index > last {
+        2 * last - index
+    } else {
+        index.abs()
+    };
+    reflected.clamp(0, last.max(0)).cast_unsigned()
 }
 
 /// Runs every pass down the columns. The columns are split into strips, each
@@ -163,22 +337,16 @@ fn blur_columns_of(values: &[f32], width: usize, half_width: usize) -> Vec<f32> 
 #[allow(clippy::cast_precision_loss, reason = "box widths are far below 2^24")]
 fn blur_columns_once(source: &[f32], blurred: &mut [f32], width: usize, half_width: usize) {
     let height = source.len() / width;
-    let row = |index: usize| &source[index.min(height - 1) * width..][..width];
+    let row = |index: isize| &source[mirrored(index, height) * width..][..width];
     let box_width = (2 * half_width + 1) as f32;
-    let mut sums = row(0)
-        .iter()
-        .map(|value| value * (half_width + 1) as f32)
-        .collect::<Vec<_>>();
-    (1..=half_width).for_each(|offset| add_row(&mut sums, row(offset), &[]));
-    for (index, blurred_row) in blurred.chunks_exact_mut(width).enumerate() {
+    let half = half_width.cast_signed();
+    let mut sums = vec![0.0; width];
+    (-half..=half).for_each(|offset| add_row(&mut sums, row(offset), &[]));
+    for (index, blurred_row) in (0..).zip(blurred.chunks_exact_mut(width)) {
         for (value, sum) in blurred_row.iter_mut().zip(&sums) {
             *value = sum / box_width;
         }
-        add_row(
-            &mut sums,
-            row(index + half_width + 1),
-            row(index.saturating_sub(half_width)),
-        );
+        add_row(&mut sums, row(index + half + 1), row(index - half));
     }
 }
 
@@ -233,5 +401,23 @@ mod tests {
         let at = |column: usize, row: usize| blurred.values[row * 41 + column];
         assert!((at(17, 20) - at(23, 20)).abs() < 1e-6 && (at(20, 17) - at(17, 20)).abs() < 1e-6);
         assert!(at(20, 20) > at(23, 20));
+    }
+
+    #[test]
+    fn indices_past_the_ends_mirror_without_repeating_the_edge() {
+        let mirrored_indices: Vec<usize> = (-3..8).map(|index| mirrored(index, 5)).collect();
+        assert_eq!(mirrored_indices, [3, 2, 1, 0, 1, 2, 3, 4, 3, 2, 1]);
+        assert_eq!(mirrored(-2, 1), 0);
+    }
+
+    #[test]
+    fn reducing_averages_blocks_and_enlarging_blends_back() {
+        let ramp = plane(5, 3, |column, _| f32::from(u8::try_from(column).unwrap()));
+        let reduced = ramp.reduced(2);
+        assert_eq!((reduced.width, reduced.height), (3, 2));
+        assert_eq!(&reduced.values[..3], &[0.5, 2.5, 4.0]);
+        let enlarged = reduced.enlarged(2, (5, 3));
+        assert_eq!((enlarged.width, enlarged.height), (5, 3));
+        assert!((enlarged.values[0] - 0.5).abs() < 1e-6 && (enlarged.values[2] - 2.0).abs() < 1e-6);
     }
 }

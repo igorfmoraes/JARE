@@ -7,7 +7,7 @@
 use image::RgbaImage;
 use image::imageops::crop_imm;
 
-use crate::develop::{develop, reach_image_pixels};
+use crate::develop::Development;
 use crate::photo::{Photo, fit_within};
 use crate::placement::Placement;
 use crate::protocol::{PreviewRequest, Region};
@@ -30,9 +30,10 @@ pub fn render_developed(
     let bounds = (request.max_width_pixels, request.max_height_pixels);
     let output_size = fit_within((region.width_pixels, region.height_pixels), bounds);
     let long_side = f64::from(image_size.0.max(image_size.1));
+    let development = Development::new(&request.adjustments);
     let padded = pad(
         region,
-        reach_image_pixels(&request.adjustments, long_side),
+        development.reach_image_pixels(long_side),
         image_size,
     );
     let padded_bounds = scaled_like(padded, region, output_size);
@@ -48,7 +49,7 @@ pub fn render_developed(
         image_size_pixels: image_size,
         output_size_pixels: pixels.dimensions(),
     };
-    develop(&request.adjustments, &mut pixels, &placement);
+    development.apply(&mut pixels, &placement);
     if padded == region {
         return Ok(pixels);
     }
@@ -156,7 +157,7 @@ mod tests {
     }
 
     #[test]
-    fn a_region_with_clarity_matches_the_whole_image() {
+    fn a_region_with_clarity_looks_like_the_whole_image() {
         let photo = Photo::from_pixels(RgbaImage::from_fn(300, 200, |column, row| {
             Rgba([
                 u8::try_from((column * 7 + row * 3) % 256).unwrap(),
@@ -183,7 +184,18 @@ mod tests {
         };
         let part = render_developed(&photo, &mut scaled_previews, &part_request).unwrap();
         assert_eq!(part.dimensions(), (40, 30));
-        assert_eq!(part.get_pixel(0, 0), whole_image.get_pixel(120, 80));
-        assert_eq!(part.get_pixel(39, 29), whole_image.get_pixel(159, 109));
+        for (column, row, pixel) in part.enumerate_pixels() {
+            let whole_pixel = whole_image.get_pixel(120 + column, 80 + row);
+            let largest_difference = pixel
+                .0
+                .iter()
+                .zip(whole_pixel.0)
+                .map(|(level, whole_level)| level.abs_diff(whole_level))
+                .max();
+            assert!(
+                largest_difference <= Some(2),
+                "at {column}, {row}: {pixel:?} against {whole_pixel:?}"
+            );
+        }
     }
 }

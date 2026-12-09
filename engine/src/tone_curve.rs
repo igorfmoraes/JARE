@@ -9,6 +9,8 @@
 use image::{Rgba, RgbaImage};
 
 use crate::adjustments::{Adjustments, SLIDER_RANGE};
+use crate::effect::Effect;
+use crate::placement::Placement;
 use crate::srgb;
 use crate::white_balance;
 
@@ -33,10 +35,12 @@ impl ToneCurve {
             white_balance::channel_gains(adjustments).map(|channel_gain| shape.table(channel_gain));
         Self { tables }
     }
+}
 
+impl Effect for ToneCurve {
     /// Replaces each red, green and blue value by its level on that channel's
     /// curve. Transparency is left alone.
-    pub fn apply(&self, pixels: &mut RgbaImage) {
+    fn apply(&self, pixels: &mut RgbaImage, _placement: &Placement) {
         for pixel in pixels.pixels_mut() {
             self.map_pixel(pixel);
         }
@@ -248,11 +252,12 @@ mod tests {
     #[test]
     fn transparency_is_left_alone() {
         let mut pixels = RgbaImage::from_pixel(1, 1, Rgba([100, 100, 100, 77]));
+        let placement = Placement::whole_image((1, 1));
         ToneCurve::new(&Adjustments {
             exposure: 2.0,
             ..Adjustments::default()
         })
-        .apply(&mut pixels);
+        .apply(&mut pixels, &placement);
         assert_eq!(pixels.get_pixel(0, 0).0[3], 77);
         assert!(pixels.get_pixel(0, 0).0[0] > 100);
     }

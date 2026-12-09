@@ -51,6 +51,27 @@ pub struct Adjustments {
     pub grain_size: f32,
     /// From 0, even, to 100, uneven grain.
     pub grain_roughness: f32,
+    /// From 0, none, to 150: how much edges are sharpened.
+    pub sharpening_amount: f32,
+    /// From 0.5 to 3 pixels of the final image: how wide sharpened edges are.
+    pub sharpening_radius: f32,
+    /// From 0, holding back halos, to 100, sharpening every detail fully.
+    pub sharpening_detail: f32,
+    /// From 0 to 100: how faint a detail may be and still be left unsharpened,
+    /// so noise is not sharpened.
+    pub sharpening_threshold: f32,
+    /// From 0, none, to 100: how strongly brightness noise is smoothed.
+    pub noise_reduction_amount: f32,
+    /// From 0, smoothing fine detail too, to 100, keeping it.
+    pub noise_reduction_detail: f32,
+    /// From 0, flat, to 100: how much of the smoothed texture is given back.
+    pub noise_reduction_contrast: f32,
+    /// From 0, none, to 100: how strongly color speckles are smoothed.
+    pub color_noise_reduction_amount: f32,
+    /// From 0, blending small colored details away, to 100, keeping them.
+    pub color_noise_reduction_detail: f32,
+    /// From 0 to 100: how large the color blotches smoothed away may be.
+    pub color_noise_reduction_smoothness: f32,
 }
 
 impl Default for Adjustments {
@@ -77,6 +98,16 @@ impl Default for Adjustments {
             grain_amount: 0.0,
             grain_size: 25.0,
             grain_roughness: 50.0,
+            sharpening_amount: 0.0,
+            sharpening_radius: 1.0,
+            sharpening_detail: 25.0,
+            sharpening_threshold: 0.0,
+            noise_reduction_amount: 0.0,
+            noise_reduction_detail: 50.0,
+            noise_reduction_contrast: 0.0,
+            color_noise_reduction_amount: 0.0,
+            color_noise_reduction_detail: 50.0,
+            color_noise_reduction_smoothness: 50.0,
         }
     }
 }

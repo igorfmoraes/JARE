@@ -1,25 +1,33 @@
 //! Texture and clarity: contrast between a pixel and its surroundings.
 //!
-//! Both compare each pixel's brightness with a blurred copy and strengthen, or
-//! soften, the difference. Texture uses a small blur, so it acts on fine detail
-//! such as skin, bark or fabric. Clarity uses a large one, so it acts on larger
-//! shapes, and only in the middle tones, so shadows and highlights do not clip.
+//! Both compare each pixel's brightness with its surroundings and strengthen,
+//! or soften, the difference. Texture looks at a small neighborhood, so it acts
+//! on fine detail such as skin, bark or fabric. Clarity looks at a large one,
+//! so it acts on larger shapes, and only in the middle tones, so shadows and
+//! highlights do not clip. Clarity's surroundings are smoothed keeping edges,
+//! so strong edges, which already stand out, get no dark or light halo.
 
 use image::RgbaImage;
 
 use crate::adjustments::{Adjustments, fraction};
 use crate::box_blur::Plane;
+use crate::brightness::{add_to_every_channel, brightness_plane};
+use crate::effect::Effect;
+use crate::guided_filter::{self, smoothed_keeping_edges};
 use crate::placement::Placement;
-use crate::rows::{for_each_pixel_together, for_each_row_together, update_color_channels};
-use crate::srgb;
+use crate::rows::for_each_row_together;
 
-/// Clarity's blur, as a share of the final image's longer side.
-pub const CLARITY_RADIUS_SHARE: f64 = 0.01;
-/// Texture's blur, as a share of the final image's longer side.
-pub const TEXTURE_RADIUS_SHARE: f64 = 0.0008;
+/// Clarity's neighborhood, as a share of the final image's longer side.
+const CLARITY_RADIUS_SHARE: f64 = 0.01;
+/// Texture's neighborhood, as a share of the final image's longer side.
+const TEXTURE_RADIUS_SHARE: f64 = 0.0008;
+/// How many blur radii away a pixel still noticeably affects another.
+const BLUR_REACH_IN_RADII: f64 = 3.0;
+/// Brightness differences beyond this count as edges, which clarity leaves alone.
+const CLARITY_EDGE_LEVEL: f32 = 0.06;
 const CLARITY_STRENGTH: f32 = 1.2;
 const TEXTURE_STRENGTH: f32 = 1.5;
-/// Blurs smaller than this, in output pixels, have no visible effect.
+/// Neighborhoods smaller than this, in output pixels, have no visible effect.
 const SMALLEST_VISIBLE_RADIUS_PIXELS: f64 = 0.4;
 
 /// How strongly detail is changed on a pixel of a given brightness.
@@ -41,56 +49,66 @@ impl LocalContrast {
         };
         (local_contrast.texture != 0.0 || local_contrast.clarity != 0.0).then_some(local_contrast)
     }
+}
 
+impl Effect for LocalContrast {
     /// Changes the contrast of detail in a render placed at `placement`.
-    pub fn apply(&self, pixels: &mut RgbaImage, placement: &Placement) {
+    fn apply(&self, pixels: &mut RgbaImage, placement: &Placement) {
         let brightness = brightness_plane(pixels);
-        let mut changes = vec![0.0; brightness.values.len()];
-        let long_side = placement.image_long_side_pixels();
-        let texture_radius = placement.in_output_pixels(long_side * TEXTURE_RADIUS_SHARE);
-        let clarity_radius = placement.in_output_pixels(long_side * CLARITY_RADIUS_SHARE);
-        let texture_strength = |_| self.texture_strength();
-        let clarity_strength = |level| self.clarity_strength(level);
-        let layers: [(f32, f64, &Strength<'_>); 2] = [
-            (self.texture, texture_radius, &texture_strength),
-            (self.clarity, clarity_radius, &clarity_strength),
-        ];
-        let visible_layers = layers.into_iter().filter(|(amount, radius, _)| {
-            *amount != 0.0 && *radius >= SMALLEST_VISIBLE_RADIUS_PIXELS
-        });
-        for (_, radius, strength) in visible_layers {
-            add_detail(&mut changes, &brightness, radius, strength);
+        let mut changes = brightness.filled(0.0);
+        let texture_strength = |_| self.texture * TEXTURE_STRENGTH;
+        let clarity_strength = |level| self.clarity * CLARITY_STRENGTH * midtone_weight(level);
+        if let Some(surroundings) = self.texture_surroundings(&brightness, placement) {
+            add_detail(&mut changes, &brightness, &surroundings, &texture_strength);
+        }
+        if let Some(surroundings) = self.clarity_surroundings(&brightness, placement) {
+            add_detail(&mut changes, &brightness, &surroundings, &clarity_strength);
         }
         add_to_every_channel(pixels, &changes);
     }
 
-    fn texture_strength(&self) -> f32 {
-        self.texture * TEXTURE_STRENGTH
-    }
-
-    fn clarity_strength(&self, level: f32) -> f32 {
-        self.clarity * CLARITY_STRENGTH * midtone_weight(level)
+    fn reach_image_pixels(&self, image_long_side_pixels: f64) -> f64 {
+        let texture_reach = TEXTURE_RADIUS_SHARE * BLUR_REACH_IN_RADII;
+        let clarity_reach = CLARITY_RADIUS_SHARE * guided_filter::REACH_IN_RADII;
+        let reach_share = match (self.texture != 0.0, self.clarity != 0.0) {
+            (_, true) => clarity_reach.max(texture_reach),
+            (true, false) => texture_reach,
+            (false, false) => 0.0,
+        };
+        image_long_side_pixels * reach_share
     }
 }
 
-/// How bright every pixel looks, from 0 to 1.
-pub fn brightness_plane(pixels: &RgbaImage) -> Plane {
-    Plane::from_pixels(pixels, |[red, green, blue, _]| {
-        srgb::luminance([red, green, blue].map(srgb::level_to_fraction))
-    })
+impl LocalContrast {
+    fn texture_surroundings(&self, brightness: &Plane, placement: &Placement) -> Option<Plane> {
+        let radius = visible_radius(placement, TEXTURE_RADIUS_SHARE)?;
+        (self.texture != 0.0).then(|| brightness.blurred(radius))
+    }
+
+    fn clarity_surroundings(&self, brightness: &Plane, placement: &Placement) -> Option<Plane> {
+        let radius = visible_radius(placement, CLARITY_RADIUS_SHARE)?;
+        (self.clarity != 0.0)
+            .then(|| smoothed_keeping_edges(brightness, radius, CLARITY_EDGE_LEVEL))
+    }
 }
 
-/// Adds to `changes` the difference between each pixel and its blurred
-/// surroundings, weighted by `strength` of the pixel's brightness.
+/// A neighborhood of `radius_share` of the image, in output pixels, when it is
+/// large enough to make a visible difference.
+fn visible_radius(placement: &Placement, radius_share: f64) -> Option<f64> {
+    let radius = placement.in_output_pixels(placement.image_long_side_pixels() * radius_share);
+    (radius >= SMALLEST_VISIBLE_RADIUS_PIXELS).then_some(radius)
+}
+
+/// Adds to `changes` the difference between each pixel and its surroundings,
+/// weighted by `strength` of the pixel's brightness.
 fn add_detail(
-    changes: &mut [f32],
+    changes: &mut Plane,
     brightness: &Plane,
-    radius_pixels: f64,
+    surroundings: &Plane,
     strength: &Strength<'_>,
 ) {
-    let surroundings = brightness.blurred(radius_pixels);
     let width = brightness.width;
-    for_each_row_together(changes, width, |row, row_changes| {
+    for_each_row_together(&mut changes.values, width, |row, row_changes| {
         let levels = &brightness.values[row * width..][..width];
         let surrounding_levels = &surroundings.values[row * width..][..width];
         add_row_detail(row_changes, levels, surrounding_levels, strength);
@@ -111,15 +129,6 @@ fn add_row_detail(
 /// 1 in the middle tones, fading to 0 at black and white.
 fn midtone_weight(level: f32) -> f32 {
     1.0 - (2.0 * level - 1.0).powi(2)
-}
-
-/// Brightens or darkens every pixel by its change, the same on every channel.
-pub fn add_to_every_channel(pixels: &mut RgbaImage, changes: &[f32]) {
-    let width = pixels.width() as usize;
-    for_each_pixel_together(pixels, |column, row, pixel| {
-        let change = changes[row as usize * width + column as usize];
-        update_color_channels(pixel, |level| srgb::shift_level(level, change));
-    });
 }
 
 #[cfg(test)]
@@ -144,21 +153,28 @@ mod tests {
         }
     }
 
-    /// A grey picture with a lighter square in the middle.
-    fn square_on_grey() -> RgbaImage {
+    /// A grey picture with a square of another grey in the middle.
+    fn square_on_grey(square_level: u8) -> RgbaImage {
         RgbaImage::from_fn(400, 400, |column, row| {
             let inside = (180..220).contains(&column) && (180..220).contains(&row);
-            let level = 110 + 40 * u8::from(inside);
+            let level = [110, square_level][usize::from(inside)];
             Rgba([level, level, level, 255])
         })
     }
 
-    fn after(adjustments: Adjustments) -> RgbaImage {
-        let mut pixels = square_on_grey();
+    fn after(square_level: u8, adjustments: Adjustments) -> RgbaImage {
+        let mut pixels = square_on_grey(square_level);
         LocalContrast::new(&adjustments)
             .unwrap()
             .apply(&mut pixels, &placement_in_large_image());
         pixels
+    }
+
+    fn clarity(amount: f32) -> Adjustments {
+        Adjustments {
+            clarity: amount,
+            ..Adjustments::default()
+        }
     }
 
     #[test]
@@ -167,34 +183,39 @@ mod tests {
     }
 
     #[test]
-    fn clarity_sets_an_edge_further_apart() {
-        let clearer = after(Adjustments {
-            clarity: 100.0,
-            ..Adjustments::default()
-        });
+    fn clarity_strengthens_a_gentle_shape() {
+        let clearer = after(118, clarity(100.0));
         assert!(
-            clearer.get_pixel(181, 200).0[0] > 150,
-            "inside the edge: {:?}",
-            clearer.get_pixel(181, 200)
-        );
-        assert!(
-            clearer.get_pixel(178, 200).0[0] < 110,
-            "outside the edge: {:?}",
-            clearer.get_pixel(178, 200)
+            clearer.get_pixel(200, 200).0[0] > 118,
+            "inside: {:?}",
+            clearer.get_pixel(200, 200)
         );
         assert_eq!(
             clearer.get_pixel(20, 20).0,
             [110, 110, 110, 255],
-            "far from the edge"
+            "far from the shape"
+        );
+    }
+
+    #[test]
+    fn clarity_leaves_no_halo_beside_a_strong_edge() {
+        let clearer = after(220, clarity(100.0));
+        let beside = clearer.get_pixel(170, 200).0[0];
+        assert!(
+            beside.abs_diff(110) <= 3,
+            "ten pixels outside the edge: {beside}"
         );
     }
 
     #[test]
     fn negative_texture_softens_an_edge() {
-        let softer = after(Adjustments {
-            texture: -100.0,
-            ..Adjustments::default()
-        });
+        let softer = after(
+            150,
+            Adjustments {
+                texture: -100.0,
+                ..Adjustments::default()
+            },
+        );
         assert!(softer.get_pixel(180, 200).0[0] < 150);
         assert!(softer.get_pixel(179, 200).0[0] > 110);
     }

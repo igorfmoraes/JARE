@@ -18,6 +18,22 @@ pub struct Placement {
 }
 
 impl Placement {
+    /// A render of the whole image at full size.
+    #[cfg(test)]
+    #[must_use]
+    pub fn whole_image(image_size_pixels: (u32, u32)) -> Self {
+        Self {
+            region: Region {
+                x_pixels: 0,
+                y_pixels: 0,
+                width_pixels: image_size_pixels.0,
+                height_pixels: image_size_pixels.1,
+            },
+            image_size_pixels,
+            output_size_pixels: image_size_pixels,
+        }
+    }
+
     /// How many pixels of the final image one output pixel spans.
     #[must_use]
     pub fn image_pixels_per_output_pixel(&self) -> f64 {

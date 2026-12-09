@@ -8,6 +8,8 @@
 use image::RgbaImage;
 
 use crate::adjustments::{Adjustments, SLIDER_RANGE};
+use crate::effect::Effect;
+use crate::placement::Placement;
 use crate::srgb;
 
 /// The Saturation and Vibrance sliders, as fractions from −1 to +1.
@@ -28,9 +30,11 @@ impl Colorfulness {
         let changes_nothing = colorfulness.saturation == 0.0 && colorfulness.vibrance == 0.0;
         (!changes_nothing).then_some(colorfulness)
     }
+}
 
+impl Effect for Colorfulness {
     /// Changes how colorful every pixel is. Transparency is left alone.
-    pub fn apply(&self, pixels: &mut RgbaImage) {
+    fn apply(&self, pixels: &mut RgbaImage, _placement: &Placement) {
         for pixel in pixels.pixels_mut() {
             let [red, green, blue, alpha] = pixel.0;
             let channels = [red, green, blue].map(srgb::level_to_fraction);
@@ -38,7 +42,9 @@ impl Colorfulness {
             pixel.0 = [red, green, blue, alpha];
         }
     }
+}
 
+impl Colorfulness {
     fn map(&self, channels: [f32; 3]) -> [f32; 3] {
         let grey = srgb::luminance(channels);
         let vibrance_amount = self.vibrance * (1.0 - current_saturation(channels));
@@ -65,7 +71,10 @@ mod tests {
 
     fn after(adjustments: Adjustments, color: [u8; 4]) -> [u8; 4] {
         let mut pixels = RgbaImage::from_pixel(1, 1, Rgba(color));
-        Colorfulness::new(&adjustments).unwrap().apply(&mut pixels);
+        let placement = Placement::whole_image(pixels.dimensions());
+        Colorfulness::new(&adjustments)
+            .unwrap()
+            .apply(&mut pixels, &placement);
         pixels.get_pixel(0, 0).0
     }
 

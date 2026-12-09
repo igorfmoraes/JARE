@@ -1,61 +1,73 @@
 //! Applies every adjustment to a render, in the order a photographer expects:
-//! haze first, as it lies over the scene, then white balance and the Light
-//! panel, how colorful the result is, the contrast of detail, and finally the
-//! vignette and grain, which belong to the lens and the film.
+//! noise first, while it is still faint, then haze, as it lies over the scene,
+//! then white balance and the Light panel, how colorful the result is, the
+//! contrast of detail and its sharpness, and finally the vignette and grain,
+//! which belong to the lens and the film.
 
 use image::RgbaImage;
 
 use crate::adjustments::Adjustments;
+use crate::color_noise_reduction::ColorNoiseReduction;
 use crate::colorfulness::Colorfulness;
-use crate::dehaze::{Dehaze, HAZE_RADIUS_SHARE};
+use crate::dehaze::Dehaze;
+use crate::effect::Effect;
 use crate::grain::Grain;
-use crate::local_contrast::{CLARITY_RADIUS_SHARE, LocalContrast, TEXTURE_RADIUS_SHARE};
+use crate::local_contrast::LocalContrast;
+use crate::noise_reduction::NoiseReduction;
 use crate::placement::Placement;
+use crate::sharpening::Sharpening;
 use crate::tone_curve::ToneCurve;
 use crate::vignette::Vignette;
 
-/// How many blur radii away a pixel still noticeably affects another.
-const BLUR_REACH_IN_RADII: f64 = 3.0;
+/// The effects a set of adjustments asks for, in the order they apply.
+pub struct Development {
+    effects: Vec<Box<dyn Effect>>,
+}
 
-/// Applies `adjustments` to `pixels`, a render placed at `placement`.
-pub fn develop(adjustments: &Adjustments, pixels: &mut RgbaImage, placement: &Placement) {
-    if let Some(dehaze) = Dehaze::new(adjustments) {
-        dehaze.apply(pixels, placement);
+impl Development {
+    /// The effects `adjustments` asks for; sliders at their neutral value add none.
+    #[must_use]
+    pub fn new(adjustments: &Adjustments) -> Self {
+        let effects = [
+            ColorNoiseReduction::new(adjustments).map(boxed),
+            NoiseReduction::new(adjustments).map(boxed),
+            Dehaze::new(adjustments).map(boxed),
+            Some(boxed(ToneCurve::new(adjustments))),
+            Colorfulness::new(adjustments).map(boxed),
+            LocalContrast::new(adjustments).map(boxed),
+            Sharpening::new(adjustments).map(boxed),
+            Vignette::new(adjustments).map(boxed),
+            Grain::new(adjustments).map(boxed),
+        ];
+        Self {
+            effects: effects.into_iter().flatten().collect(),
+        }
     }
-    ToneCurve::new(adjustments).apply(pixels);
-    if let Some(colorfulness) = Colorfulness::new(adjustments) {
-        colorfulness.apply(pixels);
+
+    /// Applies every effect to `pixels`, a render placed at `placement`.
+    pub fn apply(&self, pixels: &mut RgbaImage, placement: &Placement) {
+        for effect in &self.effects {
+            effect.apply(pixels, placement);
+        }
     }
-    if let Some(local_contrast) = LocalContrast::new(adjustments) {
-        local_contrast.apply(pixels, placement);
-    }
-    if let Some(vignette) = Vignette::new(adjustments) {
-        vignette.apply(pixels, placement);
-    }
-    if let Some(grain) = Grain::new(adjustments) {
-        grain.apply(pixels, placement);
+
+    /// How far, in whole pixels of the final image, the effects look around
+    /// each pixel.
+    #[must_use]
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "the reach is a small positive share of the image size"
+    )]
+    pub fn reach_image_pixels(&self, image_long_side_pixels: f64) -> u32 {
+        let reaches = self
+            .effects
+            .iter()
+            .map(|effect| effect.reach_image_pixels(image_long_side_pixels));
+        reaches.fold(0.0, f64::max).ceil() as u32
     }
 }
 
-/// How far, in pixels of the final image, the adjustments look around each
-/// pixel: a part of the image must be rendered with this much around it to
-/// look the same as it does in a render of the whole image.
-#[must_use]
-#[allow(
-    clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
-    reason = "the reach is a small positive share of the image size"
-)]
-pub fn reach_image_pixels(adjustments: &Adjustments, image_long_side_pixels: f64) -> u32 {
-    let radius_shares = [
-        (adjustments.texture != 0.0, TEXTURE_RADIUS_SHARE),
-        (adjustments.clarity != 0.0, CLARITY_RADIUS_SHARE),
-        (adjustments.dehaze > 0.0, HAZE_RADIUS_SHARE),
-    ];
-    let largest_share = radius_shares
-        .iter()
-        .filter(|(active, _)| *active)
-        .map(|(_, share)| *share)
-        .fold(0.0, f64::max);
-    (largest_share * image_long_side_pixels * BLUR_REACH_IN_RADII).ceil() as u32
+fn boxed(effect: impl Effect + 'static) -> Box<dyn Effect> {
+    Box::new(effect)
 }

@@ -3,6 +3,7 @@
 use image::RgbaImage;
 
 use crate::adjustments::{Adjustments, fraction};
+use crate::effect::Effect;
 use crate::placement::Placement;
 use crate::rows::{for_each_pixel_together, update_color_channels};
 use crate::srgb;
@@ -40,17 +41,21 @@ impl Vignette {
             roundness: f64::from(fraction(adjustments.vignette_roundness)),
         })
     }
+}
 
+impl Effect for Vignette {
     /// Darkens or lightens the edges of a render placed at `placement`, in
     /// light rather than in brightness, as a lens does.
-    pub fn apply(&self, pixels: &mut RgbaImage, placement: &Placement) {
+    fn apply(&self, pixels: &mut RgbaImage, placement: &Placement) {
         let shape = Shape::new(self, placement.image_size_pixels);
         for_each_pixel_together(pixels, |column, row, pixel| {
             let weight = shape.weight(placement.image_position(column, row));
             update_color_channels(pixel, |level| self.shade(level, weight));
         });
     }
+}
 
+impl Vignette {
     #[allow(
         clippy::cast_possible_truncation,
         reason = "weights lie between 0 and 1"

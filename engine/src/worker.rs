@@ -148,14 +148,14 @@ mod tests {
         let opened = reply(worker.handle(request(Command::OpenImage {
             path: image_path.clone(),
         })));
-        let rendered = reply(
-            worker.handle(request(Command::RenderPreview(PreviewRequest {
+        let rendered = reply(worker.handle(request(Command::RenderPreview(Box::new(
+            PreviewRequest {
                 max_width_pixels: 4,
                 max_height_pixels: 4,
                 output_path: frame_path.clone(),
                 ..PreviewRequest::default()
-            }))),
-        );
+            },
+        )))));
         let frame = fs::read(&frame_path).unwrap();
         fs::remove_file(image_path).unwrap();
         fs::remove_file(frame_path).unwrap();

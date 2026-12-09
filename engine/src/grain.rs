@@ -8,6 +8,7 @@
 use image::RgbaImage;
 
 use crate::adjustments::{Adjustments, fraction};
+use crate::effect::Effect;
 use crate::placement::Placement;
 use crate::rows::{for_each_pixel_together, update_color_channels};
 use crate::srgb;
@@ -42,13 +43,15 @@ impl Grain {
             roughness: f64::from(fraction(adjustments.grain_roughness)),
         })
     }
+}
 
+impl Effect for Grain {
     /// Lays the grain on a render placed at `placement`.
     #[allow(
         clippy::cast_possible_truncation,
         reason = "the fading factor lies between 0 and 1"
     )]
-    pub fn apply(&self, pixels: &mut RgbaImage, placement: &Placement) {
+    fn apply(&self, pixels: &mut RgbaImage, placement: &Placement) {
         let visibility =
             (self.size_pixels / placement.image_pixels_per_output_pixel()).min(1.0) as f32;
         for_each_pixel_together(pixels, |column, row, pixel| {
@@ -57,7 +60,9 @@ impl Grain {
             update_color_channels(pixel, |level| srgb::shift_level(level, change));
         });
     }
+}
 
+impl Grain {
     /// The grain at a point of the final image, from −strength to +strength.
     #[allow(
         clippy::cast_possible_truncation,

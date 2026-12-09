@@ -51,7 +51,7 @@ pub enum Command {
         path: PathBuf,
     },
     /// Renders the open image with adjustments applied. See [`PreviewRequest`].
-    RenderPreview(PreviewRequest),
+    RenderPreview(Box<PreviewRequest>),
 }
 
 /// Renders the open image, or one region of it, scaled down to fit the given
@@ -288,14 +288,14 @@ mod tests {
             request,
             Ok(Request {
                 id: 4,
-                command: Command::RenderPreview(PreviewRequest {
+                command: Command::RenderPreview(Box::new(PreviewRequest {
                     max_width_pixels: 640,
                     max_height_pixels: 480,
                     output_path: PathBuf::from("/tmp/frame.rgba"),
                     region: None,
                     adjustments: Adjustments::default(),
                     geometry: Geometry::default(),
-                })
+                }))
             })
         );
     }

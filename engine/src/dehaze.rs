@@ -9,12 +9,15 @@ use image::RgbaImage;
 
 use crate::adjustments::{Adjustments, fraction};
 use crate::box_blur::Plane;
+use crate::effect::Effect;
 use crate::placement::Placement;
 use crate::rows::{for_each_pixel_together, update_color_channels};
 use crate::srgb;
 
 /// The blur that estimates haze, as a share of the final image's longer side.
-pub const HAZE_RADIUS_SHARE: f64 = 0.02;
+const HAZE_RADIUS_SHARE: f64 = 0.02;
+/// How many blur radii away a pixel still noticeably affects another.
+const BLUR_REACH_IN_RADII: f64 = 3.0;
 /// How much of the estimated haze +100 removes.
 const MAXIMUM_REMOVAL: f32 = 0.85;
 /// The least light let through, so the thickest haze is never divided by zero.
@@ -34,9 +37,11 @@ impl Dehaze {
         let amount = fraction(adjustments.dehaze);
         (amount != 0.0).then_some(Self { amount })
     }
+}
 
+impl Effect for Dehaze {
     /// Removes or adds haze in a render placed at `placement`.
-    pub fn apply(&self, pixels: &mut RgbaImage, placement: &Placement) {
+    fn apply(&self, pixels: &mut RgbaImage, placement: &Placement) {
         if self.amount < 0.0 {
             self.add_haze(pixels);
             return;
@@ -51,6 +56,15 @@ impl Dehaze {
         });
     }
 
+    fn reach_image_pixels(&self, image_long_side_pixels: f64) -> f64 {
+        if self.amount < 0.0 {
+            return 0.0;
+        }
+        image_long_side_pixels * HAZE_RADIUS_SHARE * BLUR_REACH_IN_RADII
+    }
+}
+
+impl Dehaze {
     /// Lays an even white haze over the picture.
     fn add_haze(&self, pixels: &mut RgbaImage) {
         let transmission = 1.0 + self.amount * MAXIMUM_ADDED_HAZE;

@@ -7,13 +7,18 @@
 
 mod adjustments;
 mod box_blur;
+mod brightness;
+mod color_noise_reduction;
 mod colorfulness;
 mod dehaze;
 mod develop;
 mod developed_render;
+mod effect;
 mod geometry;
 mod grain;
+mod guided_filter;
 mod local_contrast;
+mod noise_reduction;
 mod photo;
 mod placement;
 mod protocol;
@@ -21,6 +26,7 @@ mod responses;
 mod rows;
 mod scaled_previews;
 mod session;
+mod sharpening;
 mod srgb;
 mod straighten;
 mod tone_curve;
