@@ -14,6 +14,7 @@
       with real numeric values and without overbearing options.
     </p>
     <ul>
+      <li>Opens JPEG, PNG, TIFF and WebP images and camera RAW files</li>
       <li>Crop, rotate and flip</li>
       <li>Light: exposure, contrast, highlights, shadows, whites and blacks</li>
       <li>Color: temperature, tint, vibrance and saturation</li>
@@ -22,6 +23,16 @@
     </ul>
     <p>Your originals are never modified.</p>
   </description>
+  <screenshots>
+    <screenshot type="default">
+      <image>https://raw.githubusercontent.com/igorfmoraes/JARE/main/data/screenshots/editor-light.png</image>
+      <caption>Editing a photo's light</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://raw.githubusercontent.com/igorfmoraes/JARE/main/data/screenshots/editor-dark.png</image>
+      <caption>The editor in the dark style</caption>
+    </screenshot>
+  </screenshots>
   <launchable type="desktop-id">io.github.igorfmoraes.JARE.desktop</launchable>
   <url type="homepage">https://github.com/igorfmoraes/JARE</url>
   <url type="bugtracker">https://github.com/igorfmoraes/JARE/issues</url>

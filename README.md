@@ -13,9 +13,42 @@ nothing else, no catalog management, no curve editors, no color-grading suite.
 - **Non-destructive**: your originals are never modified. Edits are stored
   separately and applied when you export.
 
+<table>
+  <tr>
+    <td><img src="data/screenshots/editor-light.png" alt="JARE's editor in the light style: a photo of a studded metal ball on red fabric, with the Light adjustments open beside it"></td>
+    <td><img src="data/screenshots/editor-dark.png" alt="The same editor in the dark style"></td>
+  </tr>
+</table>
+
 ## Status
 
-Early development. Nothing is usable yet.
+Every planned feature is implemented, and JARE is getting ready for its first release, 0.1.0. It is new software, so expect rough edges, and please [report anything that goes wrong](https://github.com/igorfmoraes/JARE/issues).
+
+## Features
+
+- **Opens** JPEG, PNG, TIFF and WebP images, and camera RAW files from most
+  manufacturers (Canon, Nikon, Sony, Fujifilm and many more).
+- **Light**: exposure, contrast, highlights, shadows, whites and blacks.
+- **Color**: temperature, tint, vibrance and saturation.
+- **Effects**: texture, clarity, dehaze, vignette (amount, midpoint, feather,
+  roundness) and film grain (amount, size, roughness).
+- **Detail**: sharpening, noise reduction and color noise reduction.
+- **Crop and rotate**: aspect ratio presets (free, original, square, 5:4, 4:3,
+  3:2, 16:9) in landscape or portrait, straightening, rotating and flipping.
+- **Real values**: every slider shows its exact number, and double-clicking one
+  puts it back to its default.
+- **Show Original**: click it or press <kbd>\\</kbd> to switch between the
+  edited and the unedited photo, or hold it for a quick look.
+- **High quality**: edits are processed in 32-bit floating point, and RAW and
+  16-bit images keep their full depth, so pushed shadows stay smooth and
+  lowering Whites brings back highlights that raising Exposure pushed past white.
+- **Library**: every photo you edit is kept in a grid, most recently edited
+  first, with thumbnails that show your edits. Edits are saved as you go.
+- **Export** to JPEG (with a quality setting), PNG, 16-bit TIFF or lossless
+  WebP, at full size or scaled down to 4K, 2048 or 1080 pixels.
+- **Keyboard shortcuts** for everything common, all of which can be changed in
+  Preferences, where you can also free the space thumbnails take.
+- **Light and dark** styles, following the system or chosen in the menu.
 
 ## Architecture
 
