@@ -15,7 +15,7 @@ const captionCharacters = 20;
 
 /**
  * One photo of the library grid: its thumbnail, with its edits, above its
- * file name. A right click or a long press offers to remove it.
+ * file name. A right click or a long press offers to export or remove it.
  *
  * Until the thumbnail is ready an image icon stands in for it, and a broken
  * image icon when the photo can no longer be read.
@@ -107,11 +107,15 @@ export const LibraryTile = GObject.registerClass({
 
     #createContextMenu() {
         const actions = new Gio.SimpleActionGroup();
+        const exportAction = new Gio.SimpleAction({name: 'export'});
+        exportAction.connect('activate', () => this.#activateForPhoto('win.export-photo'));
+        actions.add_action(exportAction);
         const removeAction = new Gio.SimpleAction({name: 'remove'});
-        removeAction.connect('activate', () => this.#requestRemoval());
+        removeAction.connect('activate', () => this.#activateForPhoto('win.remove-photo'));
         actions.add_action(removeAction);
         this.insert_action_group('tile', actions);
         const menu = new Gio.Menu();
+        menu.append(_('_Export…'), 'tile.export');
         menu.append(_('_Remove from Library'), 'tile.remove');
         const contextMenu = Gtk.PopoverMenu.new_from_model(menu);
         contextMenu.hasArrow = false;
@@ -135,9 +139,9 @@ export const LibraryTile = GObject.registerClass({
         this.#contextMenu.popup();
     }
 
-    #requestRemoval() {
+    #activateForPhoto(actionName) {
         if (this.#photo !== null) {
-            this.activate_action('win.remove-photo', new GLib.Variant('s', this.#photo.file.get_uri()));
+            this.activate_action(actionName, new GLib.Variant('s', this.#photo.file.get_uri()));
         }
     }
 });

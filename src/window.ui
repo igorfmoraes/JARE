@@ -43,6 +43,18 @@
                     <property name="menu-model">primary_menu</property>
                   </object>
                 </child>
+                <child type="end">
+                  <object class="GtkButton" id="export_button">
+                    <property name="visible">False</property>
+                    <property name="label" translatable="yes">_Export…</property>
+                    <property name="use-underline">True</property>
+                    <property name="tooltip-text" translatable="yes">Save a Copy with the Edits</property>
+                    <property name="action-name">win.export</property>
+                    <style>
+                      <class name="suggested-action"/>
+                    </style>
+                  </object>
+                </child>
               </object>
             </child>
             <property name="content">

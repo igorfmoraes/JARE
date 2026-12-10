@@ -52,6 +52,7 @@ class Application extends Adw.Application {
         this.set_accels_for_action('window.close', ['<Control>w']);
         this.set_accels_for_action('win.open', ['<Control>o']);
         this.set_accels_for_action('win.show-library', ['<Alt>Left']);
+        this.set_accels_for_action('win.export', ['<Control>e']);
         this.set_accels_for_action('win.show-original', ['backslash']);
         this.set_accels_for_action('win.zoom-in', ['<Control>plus', '<Control>equal', '<Control>KP_Add']);
         this.set_accels_for_action('win.zoom-out', ['<Control>minus', '<Control>KP_Subtract']);

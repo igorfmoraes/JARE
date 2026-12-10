@@ -1,10 +1,10 @@
 //! The conversation with the interface: read requests and hand them out.
 //!
-//! Pings are answered straight away by the reading thread. Thumbnails go to a
-//! [`WorkerThread`] of their own, and every other command to the one that holds
-//! the open image, so a slow command never delays a ping, filling a library
-//! never delays the photo being edited, and the responses may come back in a
-//! different order than the requests.
+//! Pings are answered straight away by the reading thread. Thumbnails and
+//! exports each go to a [`WorkerThread`] of their own, and every other command
+//! to the one that holds the open image, so a slow command never delays a ping,
+//! neither filling a library nor exporting delays the photo being edited, and
+//! the responses may come back in a different order than the requests.
 
 use std::io::{self, BufRead, Write};
 use std::sync::mpsc::{self, Sender};
@@ -28,29 +28,35 @@ pub fn serve(requests: impl BufRead, responses: impl Write + Send + 'static) -> 
     let responses = ResponseSink::new(responses);
     let (image_requests, image_inbox) = mpsc::channel();
     let (thumbnail_requests, thumbnail_inbox) = mpsc::channel();
+    let (export_requests, export_inbox) = mpsc::channel();
     let image_worker = WorkerThread::spawn(image_inbox, responses.clone());
     let thumbnail_worker = WorkerThread::spawn(thumbnail_inbox, responses.clone());
+    let export_worker = WorkerThread::spawn(export_inbox, responses.clone());
     let workers = WorkerInboxes {
         images: image_requests,
         thumbnails: thumbnail_requests,
+        exports: export_requests,
     };
     let reading = read_requests(requests, &responses, &workers);
     drop(workers);
     let image_work = image_worker.join();
     let thumbnail_work = thumbnail_worker.join();
-    reading.and(image_work).and(thumbnail_work)
+    let export_work = export_worker.join();
+    reading.and(image_work).and(thumbnail_work).and(export_work)
 }
 
 /// Where commands are sent to be worked on.
 struct WorkerInboxes {
     images: Sender<Request>,
     thumbnails: Sender<Request>,
+    exports: Sender<Request>,
 }
 
 impl WorkerInboxes {
     fn send(&self, request: Request) -> io::Result<()> {
         let inbox = match request.command {
             Command::RenderThumbnail(_) => &self.thumbnails,
+            Command::ExportImage(_) => &self.exports,
             _ => &self.images,
         };
         inbox

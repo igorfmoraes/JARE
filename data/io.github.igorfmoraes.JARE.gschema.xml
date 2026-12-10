@@ -5,11 +5,34 @@
     <value nick="light" value="1"/>
     <value nick="dark" value="2"/>
   </enum>
+  <enum id="io.github.igorfmoraes.JARE.ExportFormat">
+    <value nick="jpeg" value="0"/>
+    <value nick="png" value="1"/>
+    <value nick="tiff" value="2"/>
+    <value nick="webp" value="3"/>
+  </enum>
   <schema id="io.github.igorfmoraes.JARE" path="/io/github/igorfmoraes/JARE/">
     <key name="color-scheme" enum="io.github.igorfmoraes.JARE.ColorScheme">
       <default>'default'</default>
       <summary>Color scheme</summary>
       <description>Whether the interface follows the system style or is always light or dark.</description>
+    </key>
+    <key name="export-format" enum="io.github.igorfmoraes.JARE.ExportFormat">
+      <default>'jpeg'</default>
+      <summary>Export format</summary>
+      <description>The file format photos were last exported in.</description>
+    </key>
+    <key name="export-quality" type="i">
+      <range min="1" max="100"/>
+      <default>90</default>
+      <summary>Export quality</summary>
+      <description>The JPEG quality photos were last exported at, from 1 to 100.</description>
+    </key>
+    <key name="export-long-side-pixels" type="i">
+      <range min="0" max="100000"/>
+      <default>0</default>
+      <summary>Export size</summary>
+      <description>The longest the longer side of exported photos may be, in pixels, or 0 for full size.</description>
     </key>
   </schema>
 </schemalist>

@@ -11,9 +11,10 @@ use std::thread::{self, JoinHandle};
 use image::RgbaImage;
 
 use crate::developed_render::render_developed;
+use crate::export::encode;
 use crate::photo::Photo;
 use crate::protocol::{
-    Command, Failure, PreviewRequest, Reply, Request, Response, ThumbnailRequest,
+    Command, ExportRequest, Failure, PreviewRequest, Reply, Request, Response, ThumbnailRequest,
 };
 use crate::responses::ResponseSink;
 use crate::scaled_previews::ScaledPreviews;
@@ -65,6 +66,7 @@ impl Worker {
             Command::OpenImage { path } => self.open_image(&path),
             Command::RenderPreview(preview_request) => self.render_preview(&preview_request),
             Command::RenderThumbnail(thumbnail_request) => render_thumbnail(&thumbnail_request),
+            Command::ExportImage(export_request) => export_image(&export_request),
         };
         Response::from_result(request.id, result)
     }
@@ -93,6 +95,35 @@ impl Worker {
 fn render_thumbnail(request: &ThumbnailRequest) -> Result<Reply, Failure> {
     let photo = open_photo(&request.path)?;
     render_and_write(&photo, &mut ScaledPreviews::default(), &request.preview)
+}
+
+/// Renders an image file at full size, or smaller, and writes it in the format asked for.
+fn export_image(request: &ExportRequest) -> Result<Reply, Failure> {
+    let photo = open_photo(&request.path)?;
+    let longest_pixels = request.max_long_side_pixels.unwrap_or(u32::MAX).max(1);
+    let render_request = PreviewRequest {
+        max_width_pixels: longest_pixels,
+        max_height_pixels: longest_pixels,
+        geometry: request.geometry,
+        adjustments: request.adjustments,
+        ..PreviewRequest::default()
+    };
+    let pixels = render_developed(&photo, &mut ScaledPreviews::default(), &render_request)
+        .map_err(Failure::new)?;
+    let encoded =
+        encode(&pixels, request.format, request.quality_percent).map_err(|encode_error| {
+            Failure::new(format!("Could not encode the image: {encode_error}"))
+        })?;
+    fs::write(&request.output_path, encoded).map_err(|write_error| {
+        Failure::new(format!(
+            "Could not write {}: {write_error}",
+            request.output_path.display()
+        ))
+    })?;
+    Ok(Reply::ImageExported {
+        width_pixels: pixels.width(),
+        height_pixels: pixels.height(),
+    })
 }
 
 fn open_photo(path: &Path) -> Result<Photo, Failure> {
@@ -200,6 +231,50 @@ mod tests {
         );
         assert_eq!(frame.len(), 4 * 3 * 4);
         assert_eq!(&frame[..4], &[0, 0, 255, 255]);
+    }
+
+    #[test]
+    fn an_export_writes_the_edited_image_turned_and_scaled_to_its_long_side() {
+        let image_path = scratch_path("export-source.png");
+        let output_path = scratch_path("exported.png");
+        RgbaImage::from_pixel(40, 20, Rgba([100, 100, 100, 255]))
+            .save(&image_path)
+            .unwrap();
+        let export = ExportRequest {
+            path: image_path.clone(),
+            output_path: output_path.clone(),
+            format: crate::protocol::ExportFormat::Png,
+            quality_percent: 90,
+            max_long_side_pixels: Some(10),
+            geometry: crate::geometry::Geometry {
+                quarter_turns: 1,
+                ..crate::geometry::Geometry::default()
+            },
+            adjustments: crate::adjustments::Adjustments {
+                exposure: 1.0,
+                ..crate::adjustments::Adjustments::default()
+            },
+        };
+
+        let exported =
+            reply(Worker::default().handle(request(Command::ExportImage(Box::new(export)))));
+        let written = image::open(&output_path).unwrap().into_rgb8();
+        fs::remove_file(image_path).unwrap();
+        fs::remove_file(output_path).unwrap();
+
+        assert_eq!(
+            exported,
+            Reply::ImageExported {
+                width_pixels: 5,
+                height_pixels: 10
+            }
+        );
+        assert_eq!(written.dimensions(), (5, 10));
+        assert!(
+            written.get_pixel(2, 5)[0] > 120,
+            "{:?}",
+            written.get_pixel(2, 5)
+        );
     }
 
     #[test]

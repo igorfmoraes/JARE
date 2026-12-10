@@ -6,6 +6,7 @@ import {AdjustmentValues} from '../src/adjustment-values.js';
 import {EditAutosaver} from '../src/edit-autosaver.js';
 import {EditStore} from '../src/edit-store.js';
 import {ImageGeometry} from '../src/image-geometry.js';
+import {exportFileName, exportFormats} from '../src/export-formats.js';
 import {Library} from '../src/library.js';
 import {describeEdits, engineEdits, parseSavedEdits} from '../src/saved-edits.js';
 import {assert, runTestsAndExit, test} from './harness.js';
@@ -161,6 +162,13 @@ test('leaving a photo saves its waiting changes straight away', () => {
     adjustmentValues.set('vibrance', 30);
     autosaver.stopFollowing();
     assert(editStore.load(photo('a.jpg'))?.adjustments.vibrance === 30, 'the waiting change was lost');
+});
+
+test('an export is offered a name of its own, never the original', () => {
+    const [jpeg, png] = exportFormats;
+    assert(exportFileName(photo('beach.JPG'), jpeg) === 'beach-edited.jpg', exportFileName(photo('beach.JPG'), jpeg));
+    assert(exportFileName(photo('notes.v2.png'), png) === 'notes.v2-edited.png', exportFileName(photo('notes.v2.png'), png));
+    assert(exportFileName(photo('.hidden'), png) === '.hidden-edited.png', exportFileName(photo('.hidden'), png));
 });
 
 runTestsAndExit({afterAll: () => removeDirectory(scratchDirectoryPath)});

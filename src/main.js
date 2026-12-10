@@ -13,6 +13,7 @@ import {EditingSession} from './editing-session.js';
 import {Engine} from './engine.js';
 import {ImageGeometry} from './image-geometry.js';
 import {Library} from './library.js';
+import {PhotoExporter} from './photo-exporter.js';
 import {PreviewFrames} from './preview-frames.js';
 import {ThumbnailRenderer} from './thumbnail-renderer.js';
 
@@ -38,7 +39,10 @@ export function main(commandLineArguments) {
     const editingSession = new EditingSession({engine, previewFrames, adjustmentValues, imageGeometry});
     const editAutosaver = new EditAutosaver({adjustmentValues, imageGeometry, editStore, library});
     const thumbnailRenderer = new ThumbnailRenderer({engine, editStore, previewFrames});
-    const windowServices = {editingSession, adjustmentValues, imageGeometry, library, editStore, editAutosaver, thumbnailRenderer};
+    const photoExporter = new PhotoExporter({engine, editStore});
+    const windowServices = {
+        editingSession, adjustmentValues, imageGeometry, library, editStore, editAutosaver, thumbnailRenderer, settings, photoExporter,
+    };
     const application = new Application({engine, settings, editingSession, editAutosaver, windowServices});
     return application.run(commandLineArguments);
 }

@@ -7,6 +7,7 @@ import Gtk from 'gi://Gtk';
 
 import {AdjustmentsSidebar} from './adjustments-sidebar.js';
 import {CropFrame} from './crop-frame.js';
+import {ExportDialog} from './export-dialog.js';
 import {createImageFileFilter, isSupportedImage} from './image-file-types.js';
 import {LibraryView} from './library-view.js';
 import {PhotoView} from './photo-view.js';
@@ -32,7 +33,7 @@ export const Window = GObject.registerClass({
     GTypeName: 'JareWindow',
     Template: 'resource:///io/github/igorfmoraes/JARE/window.ui',
     InternalChildren: [
-        'toast_overlay', 'window_title', 'back_button', 'open_button', 'pages', 'empty_state', 'library_area',
+        'toast_overlay', 'window_title', 'back_button', 'open_button', 'export_button', 'pages', 'empty_state', 'library_area',
         'editor', 'photo_area', 'loading_spinner', 'zoom_controls', 'zoom_level',
     ],
 }, class Window extends Adw.ApplicationWindow {
@@ -40,6 +41,9 @@ export const Window = GObject.registerClass({
     #library;
     #editStore;
     #editAutosaver;
+    #settings;
+    #photoExporter;
+    #editedFile = null;
     #libraryView;
     #photoView;
     #sidebar;
@@ -59,9 +63,13 @@ export const Window = GObject.registerClass({
      *   edits of the photo being edited
      * @param {import('./thumbnail-renderer.js').ThumbnailRenderer} properties.thumbnailRenderer - renders
      *   the pictures of the library grid
+     * @param {Gio.Settings} properties.settings - the user's preferences, such as the last export choices
+     * @param {import('./photo-exporter.js').PhotoExporter} properties.photoExporter - saves edited copies
      */
-    constructor({editingSession, adjustmentValues, imageGeometry, library, editStore, editAutosaver, thumbnailRenderer, ...properties}) {
+    constructor({editingSession, adjustmentValues, imageGeometry, library, editStore, editAutosaver, thumbnailRenderer, settings, photoExporter, ...properties}) {
         super(properties);
+        this.#settings = settings;
+        this.#photoExporter = photoExporter;
         this.#editingSession = editingSession;
         this.#library = library;
         this.#editStore = editStore;
@@ -114,6 +122,7 @@ export const Window = GObject.registerClass({
 
     async #openImage(image) {
         this.#editAutosaver.stopFollowing();
+        this.#editedFile = image;
         this.#library.add([image]);
         this.#showPage('editor', image.get_basename());
         this._loading_spinner.visible = true;
@@ -132,6 +141,7 @@ export const Window = GObject.registerClass({
 
     #showLibrary() {
         this.#editAutosaver.stopFollowing();
+        this.#editedFile = null;
         this.#showPage(this.#library.photos.get_n_items() > 0 ? 'library' : 'empty', '');
         this.#libraryView.showStart();
     }
@@ -147,6 +157,8 @@ export const Window = GObject.registerClass({
         this._pages.visibleChildName = name;
         this._back_button.visible = name === 'editor';
         this._open_button.visible = name === 'library';
+        this._export_button.visible = name === 'editor';
+        this.lookup_action('export').enabled = name === 'editor';
         this._window_title.subtitle = subtitle;
     }
 
@@ -171,6 +183,40 @@ export const Window = GObject.registerClass({
         const removeAction = new Gio.SimpleAction({name: 'remove-photo', parameterType: new GLib.VariantType('s')});
         removeAction.connect('activate', (_action, uri) => this.#removePhoto(Gio.File.new_for_uri(uri.unpack())));
         this.add_action(removeAction);
+        const exportAction = new Gio.SimpleAction({name: 'export', enabled: false});
+        exportAction.connect('activate', () => this.#export(this.#editedFile));
+        this.add_action(exportAction);
+        const exportPhotoAction = new Gio.SimpleAction({name: 'export-photo', parameterType: new GLib.VariantType('s')});
+        exportPhotoAction.connect('activate', (_action, uri) => this.#export(Gio.File.new_for_uri(uri.unpack())));
+        this.add_action(exportPhotoAction);
+    }
+
+    #export(photoFile) {
+        if (photoFile === null) {
+            return;
+        }
+        this.#editAutosaver.saveNow();
+        const dialog = new ExportDialog({settings: this.#settings, photoExporter: this.#photoExporter, photoFile});
+        dialog.connect('exported', (_dialog, outputFile) => this.#showExported(outputFile));
+        dialog.present(this);
+    }
+
+    #showExported(outputFile) {
+        const toast = new Adw.Toast({
+            title: _('Exported “%s”').format(outputFile.get_basename()),
+            buttonLabel: _('_Show in Files'),
+            useMarkup: false,
+        });
+        toast.connect('button-clicked', () => {
+            new Gtk.FileLauncher({file: outputFile}).open_containing_folder(this, null, (launcher, result) => {
+                try {
+                    launcher.open_containing_folder_finish(result);
+                } catch (launchError) {
+                    logError(launchError, `Could not show ${outputFile.get_uri()}`);
+                }
+            });
+        });
+        this._toast_overlay.add_toast(toast);
     }
 
     #showPhoto() {

@@ -10,6 +10,7 @@ import {Engine} from '../src/engine.js';
 import {EngineError} from '../src/engine-errors.js';
 import {ImageGeometry} from '../src/image-geometry.js';
 import {PreviewFrames} from '../src/preview-frames.js';
+import {OriginalFileError, PhotoExporter} from '../src/photo-exporter.js';
 import {LibraryPhoto} from '../src/library.js';
 import {parseSavedEdits} from '../src/saved-edits.js';
 import {ThumbnailRenderer} from '../src/thumbnail-renderer.js';
@@ -258,6 +259,27 @@ test('the original leaves out the adjustments until one is changed', () => withS
     adjustmentValues.set('exposure', 1);
     const [adjustedAgain] = await edited;
     assert(!session.showsOriginal && firstPixel(adjustedAgain)[0] > grey[0] + 10, 'changing a slider kept the original');
+}));
+
+test('an export writes the photo with its saved edits, turned and scaled', () => withSession(async ({engine}) => {
+    const file = createImage('grey-40x20.png', 40, 20, grey);
+    const editStore = {load: () => parseSavedEdits('{"format": 1, "adjustments": {"exposure": 2}, "geometry": {"quarter_turns": 1}}')};
+    const exporter = new PhotoExporter({engine, editStore});
+    const outputFile = Gio.File.new_for_path(GLib.build_filenamev([imageDirectoryPath, 'exported.png']));
+    const written = await exporter.export(file, outputFile, {formatName: 'png', qualityPercent: 90, longSidePixels: 10});
+    const exported = Gdk.Texture.new_from_file(outputFile);
+    assert(written.width_pixels === 5 && written.height_pixels === 10, `reported ${written.width_pixels}×${written.height_pixels}`);
+    assert(exported.get_width() === 5 && exported.get_height() === 10, `wrote ${exported.get_width()}×${exported.get_height()}`);
+    assert(firstPixel(exported)[0] > grey[0] + 20, `the edits were not applied: ${firstPixel(exported)}`);
+}));
+
+test('an export never writes over the original', () => withSession(async ({engine}) => {
+    const file = createImage('original.png', 4, 4, grey);
+    const exporter = new PhotoExporter({engine, editStore: {load: () => null}});
+    const options = {formatName: 'jpeg', qualityPercent: 90, longSidePixels: 0};
+    await expectRejection(exporter.export(file, Gio.File.new_for_path(file.get_path()), options), OriginalFileError);
+    const original = Gdk.Texture.new_from_file(file);
+    assert(samePixel(firstPixel(original), grey), 'the original changed');
 }));
 
 test('thumbnails show saved edits and are kept until the photo is edited again', () => withSession(async ({engine, previewFrames}) => {

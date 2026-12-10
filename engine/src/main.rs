@@ -14,6 +14,7 @@ mod dehaze;
 mod develop;
 mod developed_render;
 mod effect;
+mod export;
 mod geometry;
 mod grain;
 mod guided_filter;

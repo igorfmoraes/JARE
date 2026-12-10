@@ -20,6 +20,10 @@
 //! {"id": 5, "command": "render_thumbnail", "path": "/home/me/other.jpg",
 //!  "max_width_pixels": 320, "max_height_pixels": 320, "output_path": "/tmp/jare-previews-1/frame-5.rgba",
 //!  "adjustments": {"exposure": 1}}
+//! {"id": 6, "command": "export_image", "path": "/home/me/photo.jpg",
+//!  "output_path": "/home/me/Pictures/photo-edited.jpg", "format": "jpeg", "quality_percent": 90,
+//!  "max_long_side_pixels": 2048, "adjustments": {"exposure": 0.5}}
+//! {"id": 6, "result": {"reply": "image_exported", "width_pixels": 2048, "height_pixels": 1365}}
 //! {"id": 3, "result": {"reply": "preview_rendered", "width_pixels": 2160, "height_pixels": 1440,
 //!  "stride_bytes": 8640, "image_width_pixels": 4000, "image_height_pixels": 6000}}
 //! ```
@@ -58,6 +62,53 @@ pub enum Command {
     /// Renders a small picture of any image file with adjustments applied,
     /// leaving the open image alone. See [`ThumbnailRequest`].
     RenderThumbnail(Box<ThumbnailRequest>),
+    /// Saves any image file with edits applied as a new file, leaving the open
+    /// image alone. See [`ExportRequest`].
+    ExportImage(Box<ExportRequest>),
+}
+
+/// Renders an image file at full size, or at most `max_long_side_pixels` on its
+/// longer side, with edits applied, and writes it to `output_path` in `format`.
+/// Exports run on a thread of their own, so the slow full-size render never
+/// holds up previews or thumbnails.
+#[derive(Debug, Deserialize, PartialEq)]
+pub struct ExportRequest {
+    /// The image file to export.
+    pub path: PathBuf,
+    /// The file to write, replaced when it exists.
+    pub output_path: PathBuf,
+    /// The file format to write.
+    pub format: ExportFormat,
+    /// The JPEG quality, from 1 to 100. Ignored by the lossless formats.
+    #[serde(default = "default_quality_percent")]
+    pub quality_percent: u8,
+    /// The longest the exported image's longer side may be. Full size when absent.
+    #[serde(default)]
+    pub max_long_side_pixels: Option<u32>,
+    /// How to flip, turn and crop the image. Not at all when absent.
+    #[serde(default)]
+    pub geometry: Geometry,
+    /// The edits to apply. None when absent.
+    #[serde(default)]
+    pub adjustments: Adjustments,
+}
+
+/// The file formats an image can be exported in.
+#[derive(Debug, Deserialize, PartialEq, Eq, Clone, Copy)]
+#[serde(rename_all = "snake_case")]
+pub enum ExportFormat {
+    /// Lossy, small files, for sharing.
+    Jpeg,
+    /// Lossless.
+    Png,
+    /// Lossless, for printing and further editing.
+    Tiff,
+    /// Lossless WebP; the encoder offers no lossy mode.
+    Webp,
+}
+
+fn default_quality_percent() -> u8 {
+    90
 }
 
 /// Renders an image file the way [`PreviewRequest`] renders the open image,
@@ -162,6 +213,13 @@ pub enum Reply {
         image_width_pixels: u32,
         /// The height of the full-size final image.
         image_height_pixels: u32,
+    },
+    /// Answer to [`Command::ExportImage`]: the size of the image written.
+    ImageExported {
+        /// The width of the exported image.
+        width_pixels: u32,
+        /// The height of the exported image.
+        height_pixels: u32,
     },
 }
 

@@ -79,10 +79,26 @@ export class EngineConnection {
      */
     close(timeoutMilliseconds) {
         this.#readCancellable.cancel();
-        this.#requestStream.close(null);
-        this.#blockUntilExited(timeoutMilliseconds);
+        if (this.#closeRequests()) {
+            this.#blockUntilExited(timeoutMilliseconds);
+        }
         if (!this.#hasExited) {
             this.#subprocess.force_exit();
+        }
+    }
+
+    /** @returns {boolean} whether the engine was told to exit, rather than left to be killed */
+    #closeRequests() {
+        try {
+            this.#requestStream.close(null);
+            return true;
+        } catch (closeError) {
+            // A request still being written keeps the stream busy, and waiting
+            // for it would need the main loop, which is not running here.
+            if (!closeError.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.PENDING)) {
+                logError(closeError, 'Could not ask the engine to exit');
+            }
+            return false;
         }
     }
 
