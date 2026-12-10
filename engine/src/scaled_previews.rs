@@ -1,14 +1,16 @@
-//! The most recent scaled-down renders of the open image, before any adjustment.
+//! The most recent scaled-down renders of the open image, before any adjustment,
+//! kept at the depth the image has and made into working pixels when used.
 //!
 //! Scaling a large photo down takes far longer than adjusting the result, and
 //! while a slider moves, the same sizes are asked for again and again. Two are
 //! remembered: the whole image and the zoomed-in region, which the interface
 //! asks for in turn.
 
-use image::RgbaImage;
+use image::DynamicImage;
 
 use crate::photo::Photo;
 use crate::protocol::Region;
+use crate::working_image::WorkingImage;
 
 const REMEMBERED_PREVIEW_COUNT: usize = 2;
 
@@ -22,7 +24,7 @@ struct PreviewKey {
 /// The remembered renders, the most recently used first.
 #[derive(Default)]
 pub struct ScaledPreviews {
-    previews: Vec<(PreviewKey, RgbaImage)>,
+    previews: Vec<(PreviewKey, DynamicImage)>,
 }
 
 impl ScaledPreviews {
@@ -37,7 +39,7 @@ impl ScaledPreviews {
         photo: &Photo,
         region: Option<Region>,
         (max_width_pixels, max_height_pixels): (u32, u32),
-    ) -> Result<RgbaImage, String> {
+    ) -> Result<WorkingImage, String> {
         let key = PreviewKey {
             region,
             bounds_pixels: (max_width_pixels, max_height_pixels),
@@ -54,7 +56,7 @@ impl ScaledPreviews {
             self.previews.insert(0, (key, preview));
             self.previews.truncate(REMEMBERED_PREVIEW_COUNT);
         }
-        Ok(self.previews[0].1.clone())
+        Ok(self.previews[0].1.to_rgba32f())
     }
 
     /// Forgets every render, for when another image is opened.
@@ -65,7 +67,7 @@ impl ScaledPreviews {
 
 #[cfg(test)]
 mod tests {
-    use image::Rgba;
+    use image::{Rgba, RgbaImage};
 
     use super::*;
 

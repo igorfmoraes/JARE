@@ -17,12 +17,13 @@ use crate::protocol::{
     Command, ExportFormat, ExportRequest, Failure, PreviewRequest, Reply, Request, Response,
     ThumbnailRequest,
 };
+use crate::responses::ResponseSink;
+use crate::scaled_previews::ScaledPreviews;
+use crate::working_image::{WorkingImage, eight_bit_levels};
 
 /// Cached thumbnails are small and only shown in the library grid, so they can
 /// be compressed hard.
 const CACHED_THUMBNAIL_QUALITY_PERCENT: u8 = 85;
-use crate::responses::ResponseSink;
-use crate::scaled_previews::ScaledPreviews;
 
 /// The running background thread.
 pub struct WorkerThread {
@@ -110,7 +111,7 @@ fn render_thumbnail(request: &ThumbnailRequest) -> Result<Reply, Failure> {
 
 /// Writes next to `cache_path` first and then moves the file into place, so
 /// the interface never reads a half-written thumbnail.
-fn write_cached_thumbnail(cache_path: &Path, thumbnail: &RgbaImage) -> Result<(), Failure> {
+fn write_cached_thumbnail(cache_path: &Path, thumbnail: &WorkingImage) -> Result<(), Failure> {
     let encoded = encode(
         thumbnail,
         ExportFormat::Jpeg,
@@ -171,14 +172,14 @@ fn render_and_write(
     photo: &Photo,
     scaled_previews: &mut ScaledPreviews,
     request: &PreviewRequest,
-) -> Result<(Reply, RgbaImage), Failure> {
+) -> Result<(Reply, WorkingImage), Failure> {
     if request.max_width_pixels == 0 || request.max_height_pixels == 0 {
         return Err(Failure::new(
             "The preview must be at least one pixel wide and tall",
         ));
     }
     let preview = render_developed(photo, scaled_previews, request).map_err(Failure::new)?;
-    write_frame(&request.output_path, &preview)?;
+    write_frame(&request.output_path, &eight_bit_levels(&preview))?;
     let source_size = (photo.width_pixels(), photo.height_pixels());
     let (image_width_pixels, image_height_pixels) = request.geometry.output_size(source_size);
     let reply = Reply::PreviewRendered {

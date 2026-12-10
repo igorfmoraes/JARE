@@ -11,10 +11,11 @@
 //! image: only those are scaled down, and the small result is then flipped,
 //! turned and straightened. See [`crate::transformed_render`].
 
-use image::{RgbaImage, imageops};
+use image::imageops;
 use serde::Deserialize;
 
 use crate::protocol::Region;
+use crate::working_image::WorkingImage;
 
 /// How the image is flipped, turned and cropped.
 #[derive(Debug, Deserialize, PartialEq, Clone, Copy, Default)]
@@ -102,7 +103,7 @@ impl Geometry {
     /// Flips and turns a render of the original image's rectangle into the
     /// final orientation.
     #[must_use]
-    pub fn orient(&self, mut pixels: RgbaImage) -> RgbaImage {
+    pub fn orient(&self, mut pixels: WorkingImage) -> WorkingImage {
         if self.flip_horizontal {
             imageops::flip_horizontal_in_place(&mut pixels);
         }
@@ -208,9 +209,10 @@ fn fits_inside(region: Region, (width_pixels, height_pixels): (u32, u32)) -> boo
 
 #[cfg(test)]
 mod tests {
-    use image::Rgba;
+    use image::{Rgba, RgbaImage};
 
     use super::*;
+    use crate::working_image::{eight_bit_levels, from_levels};
 
     const SOURCE_SIZE: (u32, u32) = (4, 2);
 
@@ -244,7 +246,7 @@ mod tests {
             source.height_pixels,
         )
         .to_image();
-        geometry.orient(pixels)
+        eight_bit_levels(&geometry.orient(from_levels(&pixels)))
     }
 
     fn red_levels(pixels: &RgbaImage) -> Vec<u8> {

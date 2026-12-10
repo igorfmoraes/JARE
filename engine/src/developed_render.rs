@@ -4,7 +4,6 @@
 //! is therefore rendered with a margin of its surroundings, developed, and cut
 //! back to the region, so its edges look as they do in the whole image.
 
-use image::RgbaImage;
 use image::imageops::crop_imm;
 
 use crate::develop::Development;
@@ -13,6 +12,7 @@ use crate::placement::Placement;
 use crate::protocol::{PreviewRequest, Region};
 use crate::scaled_previews::ScaledPreviews;
 use crate::transformed_render::render_region;
+use crate::working_image::WorkingImage;
 
 /// Renders and develops the preview `request` asks for.
 ///
@@ -23,7 +23,7 @@ pub fn render_developed(
     photo: &Photo,
     scaled_previews: &mut ScaledPreviews,
     request: &PreviewRequest,
-) -> Result<RgbaImage, String> {
+) -> Result<WorkingImage, String> {
     let source_size = (photo.width_pixels(), photo.height_pixels());
     let image_size = request.geometry.output_size(source_size);
     let region = request.region.unwrap_or_else(|| whole(image_size));
@@ -103,11 +103,11 @@ fn scale_length(length_pixels: u32, numerator: u32, denominator: u32) -> u32 {
 
 /// The part of `pixels`, a render of `padded`, that shows `region`.
 fn cut_to_region(
-    pixels: &RgbaImage,
+    pixels: &WorkingImage,
     padded: Region,
     region: Region,
     output_size_pixels: (u32, u32),
-) -> RgbaImage {
+) -> WorkingImage {
     let left = scale_offset(
         region.x_pixels - padded.x_pixels,
         pixels.width(),
@@ -132,10 +132,11 @@ fn scale_offset(offset_pixels: u32, numerator: u32, denominator: u32) -> u32 {
 
 #[cfg(test)]
 mod tests {
-    use image::Rgba;
+    use image::{DynamicImage, Rgba, RgbaImage};
 
     use crate::adjustments::Adjustments;
     use crate::geometry::Geometry;
+    use crate::working_image::eight_bit_levels;
 
     use super::*;
 
@@ -154,6 +155,53 @@ mod tests {
             pad(region(5, 40, 20, 20), 10, (100, 70)),
             region(0, 30, 35, 40)
         );
+    }
+
+    /// The distinct red levels of a dark ramp, three stops brighter.
+    fn brightened_dark_ramp_levels(ramp: DynamicImage) -> usize {
+        let photo = Photo::from_image(ramp);
+        let request = PreviewRequest {
+            max_width_pixels: 256,
+            max_height_pixels: 1,
+            adjustments: Adjustments {
+                exposure: 3.0,
+                ..Adjustments::default()
+            },
+            ..PreviewRequest::default()
+        };
+        let render = render_developed(&photo, &mut ScaledPreviews::default(), &request).unwrap();
+        let mut levels: Vec<u8> = eight_bit_levels(&render)
+            .pixels()
+            .map(|pixel| pixel.0[0])
+            .collect();
+        levels.dedup();
+        levels.len()
+    }
+
+    #[test]
+    fn brightened_shadows_of_a_sixteen_bit_photo_stay_smooth() {
+        let dark_level = |column: u32| column * 4;
+        let deep = image::ImageBuffer::from_fn(256, 1, |column, _| {
+            let level = u16::try_from(dark_level(column)).unwrap();
+            image::Rgb([level, level, level])
+        });
+        let shallow = DynamicImage::ImageRgb16(deep.clone()).into_rgb8();
+        let deep_levels = brightened_dark_ramp_levels(DynamicImage::ImageRgb16(deep));
+        let shallow_levels = brightened_dark_ramp_levels(DynamicImage::ImageRgb8(shallow));
+        assert!(
+            deep_levels > 4 * shallow_levels,
+            "{deep_levels} levels from 16 bits, {shallow_levels} from 8"
+        );
+    }
+
+    fn largest_difference(first: Rgba<u8>, second: Rgba<u8>) -> u8 {
+        first
+            .0
+            .iter()
+            .zip(second.0)
+            .map(|(level, other_level)| level.abs_diff(other_level))
+            .max()
+            .unwrap_or(0)
     }
 
     #[test]
@@ -177,23 +225,19 @@ mod tests {
             ..PreviewRequest::default()
         };
         let mut scaled_previews = ScaledPreviews::default();
-        let whole_image = render_developed(&photo, &mut scaled_previews, &request).unwrap();
-        let part_request = PreviewRequest {
+        let mut render = |request: &PreviewRequest| {
+            eight_bit_levels(&render_developed(&photo, &mut scaled_previews, request).unwrap())
+        };
+        let whole_image = render(&request);
+        let part = render(&PreviewRequest {
             region: Some(region(120, 80, 40, 30)),
             ..request
-        };
-        let part = render_developed(&photo, &mut scaled_previews, &part_request).unwrap();
+        });
         assert_eq!(part.dimensions(), (40, 30));
         for (column, row, pixel) in part.enumerate_pixels() {
             let whole_pixel = whole_image.get_pixel(120 + column, 80 + row);
-            let largest_difference = pixel
-                .0
-                .iter()
-                .zip(whole_pixel.0)
-                .map(|(level, whole_level)| level.abs_diff(whole_level))
-                .max();
             assert!(
-                largest_difference <= Some(2),
+                largest_difference(*pixel, *whole_pixel) <= 2,
                 "at {column}, {row}: {pixel:?} against {whole_pixel:?}"
             );
         }

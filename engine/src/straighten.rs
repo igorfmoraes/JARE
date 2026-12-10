@@ -1,9 +1,10 @@
 //! Straightening: turning the image by a small angle, enlarged just enough that
 //! the canvas, which keeps the image's size, has no empty corners.
 
-use image::{Rgba, RgbaImage};
+use image::Rgba;
 
 use crate::rows::for_each_pixel_together;
+use crate::working_image::WorkingImage;
 
 use crate::protocol::Region;
 
@@ -120,8 +121,8 @@ impl Straightening {
         canvas: Region,
         output_size_pixels: (u32, u32),
         turned: Region,
-        pixels: &RgbaImage,
-    ) -> RgbaImage {
+        pixels: &WorkingImage,
+    ) -> WorkingImage {
         let mapping = OutputMapping {
             straightening: self,
             canvas,
@@ -136,7 +137,7 @@ impl Straightening {
             ),
             pixels,
         };
-        let mut output = RgbaImage::new(output_size_pixels.0, output_size_pixels.1);
+        let mut output = WorkingImage::new(output_size_pixels.0, output_size_pixels.1);
         for_each_pixel_together(&mut output, |column, row, pixel| {
             *pixel = mapping.output_pixel(column, row).0;
         });
@@ -161,11 +162,11 @@ struct OutputMapping<'mapping> {
     canvas_step: (f64, f64),
     turned: Region,
     render_scale: (f64, f64),
-    pixels: &'mapping RgbaImage,
+    pixels: &'mapping WorkingImage,
 }
 
 impl OutputMapping<'_> {
-    fn output_pixel(&self, column: u32, row: u32) -> Rgba<u8> {
+    fn output_pixel(&self, column: u32, row: u32) -> Rgba<f32> {
         let canvas_point = (
             f64::from(self.canvas.x_pixels) + (f64::from(column) + 0.5) * self.canvas_step.0,
             f64::from(self.canvas.y_pixels) + (f64::from(row) + 0.5) * self.canvas_step.1,
@@ -221,7 +222,11 @@ fn pixel_count(length: f64) -> u32 {
 
 /// Blends the four pixels around a point, which may lie between pixels.
 /// Points past the edge take the edge's color.
-fn sample(pixels: &RgbaImage, left: f64, top: f64) -> Rgba<u8> {
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "a blend of two f32 values fits an f32"
+)]
+fn sample(pixels: &WorkingImage, left: f64, top: f64) -> Rgba<f32> {
     let (column, column_weight) = split_position(left, pixels.width());
     let (row, row_weight) = split_position(top, pixels.height());
     let next_column = (column + 1).min(pixels.width() - 1);
@@ -236,11 +241,11 @@ fn sample(pixels: &RgbaImage, left: f64, top: f64) -> Rgba<u8> {
         *pixels.get_pixel(next_column, next_row),
         column_weight,
     );
-    let mut blended = [0; 4];
+    let mut blended = [0.0; 4];
     for (channel, (upper_value, lower_value)) in
         blended.iter_mut().zip(upper.into_iter().zip(lower))
     {
-        *channel = to_level(upper_value + (lower_value - upper_value) * row_weight);
+        *channel = (upper_value + (lower_value - upper_value) * row_weight) as f32;
     }
     Rgba(blended)
 }
@@ -257,7 +262,7 @@ fn split_position(position: f64, length_pixels: u32) -> (u32, f64) {
     (before as u32, clamped - before)
 }
 
-fn blend(first: Rgba<u8>, second: Rgba<u8>, weight: f64) -> [f64; 4] {
+fn blend(first: Rgba<f32>, second: Rgba<f32>, weight: f64) -> [f64; 4] {
     let mut blended = [0.0; 4];
     for (channel, (first_value, second_value)) in
         blended.iter_mut().zip(first.0.into_iter().zip(second.0))
@@ -268,18 +273,12 @@ fn blend(first: Rgba<u8>, second: Rgba<u8>, weight: f64) -> [f64; 4] {
     blended
 }
 
-#[allow(
-    clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
-    reason = "the value is clamped to 0..=255 before the conversion"
-)]
-fn to_level(value: f64) -> u8 {
-    value.round().clamp(0.0, 255.0) as u8
-}
-
 #[cfg(test)]
 mod tests {
+    use image::RgbaImage;
+
     use super::*;
+    use crate::working_image::{eight_bit_levels, from_levels};
 
     const TURNED_SIZE: (u32, u32) = (300, 200);
 
@@ -335,18 +334,22 @@ mod tests {
     #[test]
     fn resampling_a_flat_color_keeps_it() {
         let straightening = Straightening::new(20.0, TURNED_SIZE).unwrap();
-        let pixels = RgbaImage::from_pixel(150, 100, Rgba([10, 200, 30, 255]));
+        let pixels = from_levels(&RgbaImage::from_pixel(150, 100, Rgba([10, 200, 30, 255])));
         let output =
             straightening.resample(whole(TURNED_SIZE), (60, 40), whole(TURNED_SIZE), &pixels);
-        assert!(output.pixels().all(|pixel| pixel.0 == [10, 200, 30, 255]));
+        assert!(
+            eight_bit_levels(&output)
+                .pixels()
+                .all(|pixel| pixel.0 == [10, 200, 30, 255])
+        );
     }
 
     #[test]
     fn sampling_between_pixels_blends_them() {
-        let pixels = RgbaImage::from_fn(2, 1, |column, _| {
-            Rgba([u8::from(column > 0) * 200, 0, 0, 255])
+        let pixels = WorkingImage::from_fn(2, 1, |column, _| {
+            Rgba([f32::from(u8::from(column > 0)) * 0.8, 0.0, 0.0, 1.0])
         });
-        assert_eq!(sample(&pixels, 0.5, 0.0).0[0], 100);
-        assert_eq!(sample(&pixels, 5.0, 0.0).0[0], 200);
+        assert!((sample(&pixels, 0.5, 0.0).0[0] - 0.4).abs() < 1e-6);
+        assert!((sample(&pixels, 5.0, 0.0).0[0] - 0.8).abs() < 1e-6);
     }
 }

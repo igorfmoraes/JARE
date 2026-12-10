@@ -26,6 +26,7 @@ mod protocol;
 mod raw_photo;
 mod responses;
 mod rows;
+mod sampled_curve;
 mod scaled_previews;
 mod session;
 mod sharpening;
@@ -36,6 +37,7 @@ mod transformed_render;
 mod vignette;
 mod white_balance;
 mod worker;
+mod working_image;
 
 use std::io;
 use std::process::ExitCode;

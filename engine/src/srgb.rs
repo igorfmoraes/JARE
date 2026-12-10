@@ -1,26 +1,18 @@
-//! The sRGB color space that previews are made in: how its 8-bit levels encode
-//! light, and how much each of its primaries contributes to brightness.
+//! The sRGB color space that renders are made in: how its levels encode light,
+//! and how much each of its primaries contributes to brightness.
 
 use std::sync::LazyLock;
 
+use crate::sampled_curve::SampledCurve;
+
 const MAXIMUM_LEVEL: f32 = 255.0;
-/// Steps in the table that encodes light back to levels: fine enough that the
-/// darkest levels, where the encoding is steepest, are off by under a quarter level.
-const ENCODING_STEPS: usize = 16_384;
 
-static LIGHT_OF_LEVEL: LazyLock<[f32; 256]> = LazyLock::new(|| {
-    std::array::from_fn(|level| decode(level_to_fraction(u8::try_from(level).unwrap_or(u8::MAX))))
-});
+type LevelCurve = SampledCurve<fn(f32) -> f32>;
 
-#[allow(
-    clippy::cast_precision_loss,
-    reason = "table indices are far below 2^24"
-)]
-static LEVEL_OF_LIGHT: LazyLock<Vec<u8>> = LazyLock::new(|| {
-    (0..=ENCODING_STEPS)
-        .map(|step| fraction_to_level(encode(step as f32 / ENCODING_STEPS as f32)))
-        .collect()
-});
+static DECODING: LazyLock<LevelCurve> =
+    LazyLock::new(|| SampledCurve::new(decode as fn(f32) -> f32));
+static ENCODING: LazyLock<LevelCurve> =
+    LazyLock::new(|| SampledCurve::new(encode as fn(f32) -> f32));
 
 /// How much red, green and blue light each add to the brightness of a color.
 pub const LUMINANCE_WEIGHTS: [f32; 3] = [0.2126, 0.7152, 0.0722];
@@ -35,14 +27,8 @@ pub fn luminance(channels: [f32; 3]) -> f32 {
         .sum()
 }
 
-/// Turns an 8-bit level into a fraction: 0 is black and 1 is white.
-#[must_use]
-pub fn level_to_fraction(level: u8) -> f32 {
-    f32::from(level) / MAXIMUM_LEVEL
-}
-
-/// Turns a fraction back into the nearest 8-bit level, clipping what lies
-/// outside black and white.
+/// Turns a fraction into the nearest 8-bit level, clipping what lies outside
+/// black and white.
 #[must_use]
 #[allow(
     clippy::cast_possible_truncation,
@@ -53,29 +39,16 @@ pub fn fraction_to_level(fraction: f32) -> u8 {
     (fraction.clamp(0.0, 1.0) * MAXIMUM_LEVEL).round() as u8
 }
 
-/// Moves a level by `change`, a fraction of the whole range, staying in range.
+/// How much light a level is: [`decode`], sampled for speed.
 #[must_use]
-pub fn shift_level(level: u8, change: f32) -> u8 {
-    fraction_to_level(level_to_fraction(level) + change)
+pub fn light_of(level: f32) -> f32 {
+    DECODING.at(level)
 }
 
-/// How much light an 8-bit level is, from 0 to 1: [`decode`] looked up in a table.
+/// The level that shows an amount of light: [`encode`], sampled for speed.
 #[must_use]
-pub fn light_of_level(level: u8) -> f32 {
-    LIGHT_OF_LEVEL[usize::from(level)]
-}
-
-/// The 8-bit level that shows an amount of light, clipped to black and white:
-/// [`encode`] looked up in a table.
-#[must_use]
-#[allow(
-    clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
-    clippy::cast_precision_loss,
-    reason = "the light is clamped to 0..=1 before it becomes a table index"
-)]
-pub fn level_of_light(light: f32) -> u8 {
-    LEVEL_OF_LIGHT[(light.clamp(0.0, 1.0) * ENCODING_STEPS as f32).round() as usize]
+pub fn level_of(light: f32) -> f32 {
+    ENCODING.at(light)
 }
 
 /// Undoes the sRGB encoding: from how bright a level looks to how much light it is.
@@ -103,20 +76,24 @@ mod tests {
     use super::*;
 
     #[test]
-    fn every_level_comes_back_through_the_tables() {
-        for level in 0..=u8::MAX {
-            assert_eq!(
-                level_of_light(light_of_level(level)),
-                level,
-                "level {level}"
-            );
+    fn the_sampled_curves_match_the_formulas() {
+        for value in [0.0, 0.002, 0.04, 0.2, 0.5, 0.97, 1.0, 1.3, -0.1] {
+            assert!((light_of(value) - decode(value)).abs() < 2e-5, "{value}");
+            assert!((level_of(value) - encode(value)).abs() < 2e-5, "{value}");
         }
     }
 
     #[test]
-    fn the_tables_match_the_formulas() {
-        assert!((light_of_level(128) - decode(level_to_fraction(128))).abs() < 1e-6);
-        assert_eq!(level_of_light(0.2), fraction_to_level(encode(0.2)));
-        assert_eq!(level_of_light(1.5), 255);
+    fn encoding_undoes_decoding() {
+        for level in [0.0, 0.01, 0.3, 0.8, 1.0, 1.5] {
+            assert!((encode(decode(level)) - level).abs() < 1e-5, "{level}");
+        }
+    }
+
+    #[test]
+    fn fractions_round_to_the_nearest_level_and_clip() {
+        assert_eq!(fraction_to_level(0.5), 128);
+        assert_eq!(fraction_to_level(1.7), 255);
+        assert_eq!(fraction_to_level(-0.3), 0);
     }
 }

@@ -3,14 +3,15 @@
  * engine's `format` and the value of the `export-format` setting.
  *
  * Only JPEG is lossy; the WebP encoder has no lossy mode, so WebP is offered as
- * lossless.
+ * lossless. TIFF keeps 16 bits per channel, the others 8, which the title says
+ * because it makes TIFF files twice as large.
  *
  * @type {ReadonlyArray<{name: string, title: string, extension: string, isLossy: boolean}>}
  */
 export const exportFormats = Object.freeze([
     {name: 'jpeg', title: 'JPEG', extension: 'jpg', isLossy: true},
     {name: 'png', title: 'PNG', extension: 'png', isLossy: false},
-    {name: 'tiff', title: 'TIFF', extension: 'tif', isLossy: false},
+    {name: 'tiff', title: _('TIFF (16-bit)'), extension: 'tif', isLossy: false},
     {name: 'webp', title: _('WebP (Lossless)'), extension: 'webp', isLossy: false},
 ]);
 

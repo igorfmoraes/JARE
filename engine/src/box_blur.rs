@@ -4,9 +4,8 @@
 
 use std::thread;
 
-use image::RgbaImage;
-
 use crate::rows::{Pixel, for_each_row_together};
+use crate::working_image::WorkingImage;
 
 const PASS_COUNT: usize = 3;
 
@@ -23,7 +22,7 @@ pub struct Plane {
 
 impl Plane {
     /// The plane of `measure(pixel)` for every pixel of `pixels`.
-    pub fn from_pixels(pixels: &RgbaImage, measure: impl Fn(Pixel) -> f32 + Sync) -> Self {
+    pub fn from_pixels(pixels: &WorkingImage, measure: impl Fn(Pixel) -> f32 + Sync) -> Self {
         let width = pixels.width() as usize;
         let (pixel_values, _) = pixels.as_raw().as_chunks::<4>();
         let mut values = vec![0.0; pixel_values.len()];

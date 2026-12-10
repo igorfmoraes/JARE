@@ -5,14 +5,12 @@
 //! pixel's darkest channel, the dark channel prior of He, Sun and Tang. Where
 //! the haze is thick, colors are pushed away from white to undo it.
 
-use image::RgbaImage;
-
 use crate::adjustments::{Adjustments, fraction};
 use crate::box_blur::Plane;
 use crate::effect::Effect;
 use crate::placement::Placement;
 use crate::rows::{for_each_pixel_together, update_color_channels};
-use crate::srgb;
+use crate::working_image::WorkingImage;
 
 /// The blur that estimates haze, as a share of the final image's longer side.
 const HAZE_RADIUS_SHARE: f64 = 0.02;
@@ -41,7 +39,7 @@ impl Dehaze {
 
 impl Effect for Dehaze {
     /// Removes or adds haze in a render placed at `placement`.
-    fn apply(&self, pixels: &mut RgbaImage, placement: &Placement) {
+    fn apply(&self, pixels: &mut WorkingImage, placement: &Placement) {
         if self.amount < 0.0 {
             self.add_haze(pixels);
             return;
@@ -66,7 +64,7 @@ impl Effect for Dehaze {
 
 impl Dehaze {
     /// Lays an even white haze over the picture.
-    fn add_haze(&self, pixels: &mut RgbaImage) {
+    fn add_haze(&self, pixels: &mut WorkingImage) {
         let transmission = 1.0 + self.amount * MAXIMUM_ADDED_HAZE;
         update_channels(pixels, |level, _| {
             level * transmission + (1.0 - transmission)
@@ -74,28 +72,29 @@ impl Dehaze {
     }
 }
 
-fn darkest_channel_plane(pixels: &RgbaImage) -> Plane {
+/// The darkest channel of every pixel, between black and white: haze is never
+/// thinner than none, nor thicker than all.
+fn darkest_channel_plane(pixels: &WorkingImage) -> Plane {
     Plane::from_pixels(pixels, |[red, green, blue, _]| {
-        srgb::level_to_fraction(red.min(green).min(blue))
+        red.min(green).min(blue).clamp(0.0, 1.0)
     })
 }
 
 /// Replaces every color channel by `update(level, pixel index)`.
-fn update_channels(pixels: &mut RgbaImage, update: impl Fn(f32, usize) -> f32 + Sync) {
+fn update_channels(pixels: &mut WorkingImage, update: impl Fn(f32, usize) -> f32 + Sync) {
     let width = pixels.width() as usize;
     for_each_pixel_together(pixels, |column, row, pixel| {
         let index = row as usize * width + column as usize;
-        update_color_channels(pixel, |level| {
-            srgb::fraction_to_level(update(srgb::level_to_fraction(level), index))
-        });
+        update_color_channels(pixel, |level| update(level, index));
     });
 }
 
 #[cfg(test)]
 mod tests {
-    use image::Rgba;
+    use image::{Rgba, RgbaImage};
 
     use super::*;
+    use crate::effect::AppliesToLevels;
     use crate::protocol::Region;
 
     fn hazy_blue() -> RgbaImage {
@@ -120,7 +119,7 @@ mod tests {
         };
         Dehaze::new(&adjustments)
             .unwrap()
-            .apply(&mut pixels, &placement);
+            .apply_to_levels(&mut pixels, &placement);
         pixels.get_pixel(25, 25).0
     }
 

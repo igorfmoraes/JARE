@@ -5,12 +5,12 @@
 //! muted colors and leaves already vivid ones nearly alone, so it can liven up
 //! a picture without making skin or a red jacket garish.
 
-use image::RgbaImage;
-
 use crate::adjustments::{Adjustments, SLIDER_RANGE};
 use crate::effect::Effect;
 use crate::placement::Placement;
+use crate::rows::for_each_pixel_together;
 use crate::srgb;
+use crate::working_image::WorkingImage;
 
 /// The Saturation and Vibrance sliders, as fractions from −1 to +1.
 pub struct Colorfulness {
@@ -34,13 +34,12 @@ impl Colorfulness {
 
 impl Effect for Colorfulness {
     /// Changes how colorful every pixel is. Transparency is left alone.
-    fn apply(&self, pixels: &mut RgbaImage, _placement: &Placement) {
-        for pixel in pixels.pixels_mut() {
-            let [red, green, blue, alpha] = pixel.0;
-            let channels = [red, green, blue].map(srgb::level_to_fraction);
-            let [red, green, blue] = self.map(channels).map(srgb::fraction_to_level);
-            pixel.0 = [red, green, blue, alpha];
-        }
+    fn apply(&self, pixels: &mut WorkingImage, _placement: &Placement) {
+        for_each_pixel_together(pixels, |_, _, pixel| {
+            let [red, green, blue, alpha] = *pixel;
+            let [red, green, blue] = self.map([red, green, blue]);
+            *pixel = [red, green, blue, alpha];
+        });
     }
 }
 
@@ -55,8 +54,8 @@ impl Colorfulness {
 
 /// How far a color is from grey: 0 for a grey, 1 for a pure, fully bright hue.
 fn current_saturation(channels: [f32; 3]) -> f32 {
-    let brightest = channels.into_iter().fold(0.0, f32::max);
-    let darkest = channels.into_iter().fold(1.0, f32::min);
+    let brightest = channels.into_iter().fold(f32::NEG_INFINITY, f32::max);
+    let darkest = channels.into_iter().fold(f32::INFINITY, f32::min);
     if brightest <= 0.0 {
         return 0.0;
     }
@@ -65,16 +64,17 @@ fn current_saturation(channels: [f32; 3]) -> f32 {
 
 #[cfg(test)]
 mod tests {
-    use image::Rgba;
+    use image::{Rgba, RgbaImage};
 
     use super::*;
+    use crate::effect::AppliesToLevels;
 
     fn after(adjustments: Adjustments, color: [u8; 4]) -> [u8; 4] {
         let mut pixels = RgbaImage::from_pixel(1, 1, Rgba(color));
         let placement = Placement::whole_image(pixels.dimensions());
         Colorfulness::new(&adjustments)
             .unwrap()
-            .apply(&mut pixels, &placement);
+            .apply_to_levels(&mut pixels, &placement);
         pixels.get_pixel(0, 0).0
     }
 

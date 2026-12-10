@@ -5,13 +5,12 @@
 //! less regular layer. In a preview where one pixel covers several grains, the
 //! grains average out, so the grain is drawn fainter there, as it would look.
 
-use image::RgbaImage;
-
 use crate::adjustments::{Adjustments, fraction};
 use crate::effect::Effect;
 use crate::placement::Placement;
 use crate::rows::{for_each_pixel_together, update_color_channels};
 use crate::srgb;
+use crate::working_image::WorkingImage;
 
 /// The size of the finest grain, in pixels of the final image.
 const SMALLEST_GRAIN_PIXELS: f64 = 0.75;
@@ -51,13 +50,13 @@ impl Effect for Grain {
         clippy::cast_possible_truncation,
         reason = "the fading factor lies between 0 and 1"
     )]
-    fn apply(&self, pixels: &mut RgbaImage, placement: &Placement) {
+    fn apply(&self, pixels: &mut WorkingImage, placement: &Placement) {
         let visibility =
             (self.size_pixels / placement.image_pixels_per_output_pixel()).min(1.0) as f32;
         for_each_pixel_together(pixels, |column, row, pixel| {
             let speck = self.speck(placement.image_position(column, row)) * visibility;
             let change = speck * tone_share([pixel[0], pixel[1], pixel[2]]);
-            update_color_channels(pixel, |level| srgb::shift_level(level, change));
+            update_color_channels(pixel, |level| level + change);
         });
     }
 }
@@ -81,8 +80,8 @@ impl Grain {
 
 /// How much of the grain shows on a color: all of it in the middle tones,
 /// less towards black and white, where film grain is less visible.
-fn tone_share(levels: [u8; 3]) -> f32 {
-    let brightness = srgb::luminance(levels.map(srgb::level_to_fraction));
+fn tone_share(levels: [f32; 3]) -> f32 {
+    let brightness = srgb::luminance(levels).clamp(0.0, 1.0);
     EXTREME_TONE_SHARE + (1.0 - EXTREME_TONE_SHARE) * 4.0 * brightness * (1.0 - brightness)
 }
 
@@ -133,9 +132,10 @@ fn random_at(column: i64, row: i64) -> f64 {
 
 #[cfg(test)]
 mod tests {
-    use image::Rgba;
+    use image::{Rgba, RgbaImage};
 
     use super::*;
+    use crate::effect::AppliesToLevels;
     use crate::protocol::Region;
 
     fn placement(region: Region, output_size_pixels: (u32, u32)) -> Placement {
@@ -164,7 +164,7 @@ mod tests {
         };
         Grain::new(&adjustments)
             .unwrap()
-            .apply(&mut pixels, placement);
+            .apply_to_levels(&mut pixels, placement);
         pixels
     }
 

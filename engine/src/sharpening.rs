@@ -5,12 +5,11 @@
 //! threshold, are taken as noise and left alone, and large ones are held back
 //! so bright and dark halos do not appear along strong edges.
 
-use image::RgbaImage;
-
 use crate::adjustments::{Adjustments, fraction};
 use crate::brightness::{add_to_every_channel, brightness_plane};
 use crate::effect::Effect;
 use crate::placement::Placement;
+use crate::working_image::WorkingImage;
 
 const STRONGEST_SHARPENING: f32 = 1.0;
 /// The most a pixel may change at detail 0, and how much more at detail 100.
@@ -55,7 +54,7 @@ impl Sharpening {
 }
 
 impl Effect for Sharpening {
-    fn apply(&self, pixels: &mut RgbaImage, placement: &Placement) {
+    fn apply(&self, pixels: &mut WorkingImage, placement: &Placement) {
         let radius = placement.in_output_pixels(self.radius_image_pixels);
         if radius < SMALLEST_VISIBLE_RADIUS_PIXELS {
             return;
@@ -75,9 +74,10 @@ impl Effect for Sharpening {
 
 #[cfg(test)]
 mod tests {
-    use image::Rgba;
+    use image::{Rgba, RgbaImage};
 
     use super::*;
+    use crate::effect::AppliesToLevels;
     use crate::protocol::Region;
 
     fn full_size(
@@ -110,7 +110,7 @@ mod tests {
         let mut pixels = edge();
         Sharpening::new(adjustments)
             .unwrap()
-            .apply(&mut pixels, placement);
+            .apply_to_levels(&mut pixels, placement);
         pixels
     }
 

@@ -6,8 +6,6 @@
 //! smoothed, by an edge-keeping filter, so colored details that clearly stand
 //! out, like a red sign, keep their color.
 
-use image::RgbaImage;
-
 use crate::adjustments::{Adjustments, fraction};
 use crate::box_blur::Plane;
 use crate::effect::Effect;
@@ -15,6 +13,7 @@ use crate::guided_filter::{REACH_IN_RADII, smoothed_keeping_edges};
 use crate::placement::Placement;
 use crate::rows::{Pixel, for_each_pixel_together};
 use crate::srgb::{self, LUMINANCE_WEIGHTS};
+use crate::working_image::WorkingImage;
 
 /// The color noise level flattened at amount 100 and detail 0.
 const LARGEST_NOISE_LEVEL: f32 = 0.12;
@@ -53,7 +52,7 @@ impl ColorNoiseReduction {
 impl ColorNoiseReduction {
     /// How much brighter `channel` is than brightness, at every pixel, smoothed
     /// over `radius_pixels`. Like the eye, it does with colors at half resolution.
-    fn smoothed(&self, pixels: &RgbaImage, channel: usize, radius_pixels: f64) -> Plane {
+    fn smoothed(&self, pixels: &WorkingImage, channel: usize, radius_pixels: f64) -> Plane {
         let differences = Plane::from_pixels(pixels, |pixel| color_difference(pixel, channel));
         let reduced = differences.reduced(COLOR_REDUCTION_STEP as usize);
         let reduced_radius = radius_pixels / f64::from(COLOR_REDUCTION_STEP);
@@ -64,7 +63,7 @@ impl ColorNoiseReduction {
 }
 
 impl Effect for ColorNoiseReduction {
-    fn apply(&self, pixels: &mut RgbaImage, placement: &Placement) {
+    fn apply(&self, pixels: &mut WorkingImage, placement: &Placement) {
         let radius = placement.in_output_pixels(self.radius_image_pixels);
         if radius < SMALLEST_VISIBLE_RADIUS_PIXELS {
             return;
@@ -87,34 +86,35 @@ impl Effect for ColorNoiseReduction {
     }
 }
 
-fn fractions([red, green, blue, _]: Pixel) -> [f32; 3] {
-    [red, green, blue].map(srgb::level_to_fraction)
+fn color_channels([red, green, blue, _]: Pixel) -> [f32; 3] {
+    [red, green, blue]
 }
 
 /// How much brighter one channel of a pixel is than the pixel's brightness.
 fn color_difference(pixel: Pixel, channel: usize) -> f32 {
-    let channels = fractions(pixel);
+    let channels = color_channels(pixel);
     channels[channel] - srgb::luminance(channels)
 }
 
 /// Gives `pixel` new red and blue differences, keeping its brightness: green
 /// takes whatever value keeps it.
 fn recolor(pixel: &mut Pixel, red_difference: f32, blue_difference: f32) {
-    let brightness = srgb::luminance(fractions(*pixel));
+    let brightness = srgb::luminance(color_channels(*pixel));
     let red = brightness + red_difference;
     let blue = brightness + blue_difference;
     let [red_weight, green_weight, blue_weight] = LUMINANCE_WEIGHTS;
     let green = (brightness - red_weight * red - blue_weight * blue) / green_weight;
-    pixel[0] = srgb::fraction_to_level(red);
-    pixel[1] = srgb::fraction_to_level(green);
-    pixel[2] = srgb::fraction_to_level(blue);
+    pixel[0] = red;
+    pixel[1] = green;
+    pixel[2] = blue;
 }
 
 #[cfg(test)]
 mod tests {
-    use image::Rgba;
+    use image::{Rgba, RgbaImage};
 
     use super::*;
+    use crate::effect::AppliesToLevels;
     use crate::protocol::Region;
 
     fn placement() -> Placement {
@@ -150,7 +150,7 @@ mod tests {
         };
         ColorNoiseReduction::new(&adjustments)
             .unwrap()
-            .apply(&mut pixels, &placement());
+            .apply_to_levels(&mut pixels, &placement());
         let [red, _, blue, _] = pixels.get_pixel(4, 4).0;
         let colorfulness_before = 124 - 114;
         assert!(
@@ -168,9 +168,9 @@ mod tests {
 
     #[test]
     fn brightness_is_kept() {
-        let mut pixel = [200, 100, 50, 255];
-        let before = srgb::luminance(fractions(pixel));
+        let mut pixel = [0.8, 0.4, 0.2, 1.0];
+        let before = srgb::luminance(color_channels(pixel));
         recolor(&mut pixel, 0.0, 0.0);
-        assert!((srgb::luminance(fractions(pixel)) - before).abs() < 0.01);
+        assert!((srgb::luminance(color_channels(pixel)) - before).abs() < 1e-6);
     }
 }

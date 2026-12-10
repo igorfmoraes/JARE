@@ -6,13 +6,12 @@
 //! survives. Contrast gives back the parts of the smoothed-away texture that
 //! clearly stand out of the noise.
 
-use image::RgbaImage;
-
 use crate::adjustments::{Adjustments, fraction};
 use crate::brightness::{add_to_every_channel, brightness_plane};
 use crate::effect::Effect;
 use crate::guided_filter::{REACH_IN_RADII, smoothed_keeping_edges};
 use crate::placement::Placement;
+use crate::working_image::WorkingImage;
 
 /// The neighborhood that is smoothed, in pixels of the final image.
 const RADIUS_IMAGE_PIXELS: f64 = 2.0;
@@ -58,7 +57,7 @@ impl NoiseReduction {
 }
 
 impl Effect for NoiseReduction {
-    fn apply(&self, pixels: &mut RgbaImage, placement: &Placement) {
+    fn apply(&self, pixels: &mut WorkingImage, placement: &Placement) {
         let radius = placement.in_output_pixels(RADIUS_IMAGE_PIXELS);
         if radius < SMALLEST_VISIBLE_RADIUS_PIXELS {
             return;
@@ -76,9 +75,10 @@ impl Effect for NoiseReduction {
 
 #[cfg(test)]
 mod tests {
-    use image::Rgba;
+    use image::{Rgba, RgbaImage};
 
     use super::*;
+    use crate::effect::AppliesToLevels;
     use crate::protocol::Region;
 
     fn placement() -> Placement {
@@ -120,7 +120,7 @@ mod tests {
         };
         NoiseReduction::new(&adjustments)
             .unwrap()
-            .apply(&mut pixels, &placement());
+            .apply_to_levels(&mut pixels, &placement());
         assert!(
             spread(&pixels, 5..15) < spread(&noisy(), 5..15) / 2,
             "{}",

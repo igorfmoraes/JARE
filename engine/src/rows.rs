@@ -5,10 +5,10 @@
 
 use std::thread::{self, Scope};
 
-use image::RgbaImage;
+use crate::working_image::WorkingImage;
 
-/// One pixel: red, green, blue and alpha.
-pub type Pixel = [u8; 4];
+/// One pixel: red, green, blue and alpha, as fractions.
+pub type Pixel = [f32; 4];
 
 /// Calls `update_row` with the index and the values of every row of `values`,
 /// which holds rows of `row_length` values each, one after the other.
@@ -34,7 +34,7 @@ pub fn for_each_row_together<Value, Update>(
 }
 
 /// Calls `update` with the column, the row and the value of every pixel.
-pub fn for_each_pixel_together<Update>(pixels: &mut RgbaImage, update: Update)
+pub fn for_each_pixel_together<Update>(pixels: &mut WorkingImage, update: Update)
 where
     Update: Fn(u32, u32, &mut Pixel) + Sync,
 {
@@ -53,7 +53,7 @@ fn update_pixel_row(row: u32, row_pixels: &mut [Pixel], update: &impl Fn(u32, u3
 
 /// Replaces the red, green and blue levels of `pixel` by `update(level)`,
 /// keeping its alpha.
-pub fn update_color_channels(pixel: &mut Pixel, update: impl Fn(u8) -> u8) {
+pub fn update_color_channels(pixel: &mut Pixel, update: impl Fn(f32) -> f32) {
     for channel in pixel.iter_mut().take(3) {
         *channel = update(*channel);
     }

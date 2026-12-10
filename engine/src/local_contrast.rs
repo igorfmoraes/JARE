@@ -7,8 +7,6 @@
 //! highlights do not clip. Clarity's surroundings are smoothed keeping edges,
 //! so strong edges, which already stand out, get no dark or light halo.
 
-use image::RgbaImage;
-
 use crate::adjustments::{Adjustments, fraction};
 use crate::box_blur::Plane;
 use crate::brightness::{add_to_every_channel, brightness_plane};
@@ -16,6 +14,7 @@ use crate::effect::Effect;
 use crate::guided_filter::{self, smoothed_keeping_edges};
 use crate::placement::Placement;
 use crate::rows::for_each_row_together;
+use crate::working_image::WorkingImage;
 
 /// Clarity's neighborhood, as a share of the final image's longer side.
 const CLARITY_RADIUS_SHARE: f64 = 0.01;
@@ -53,7 +52,7 @@ impl LocalContrast {
 
 impl Effect for LocalContrast {
     /// Changes the contrast of detail in a render placed at `placement`.
-    fn apply(&self, pixels: &mut RgbaImage, placement: &Placement) {
+    fn apply(&self, pixels: &mut WorkingImage, placement: &Placement) {
         let brightness = brightness_plane(pixels);
         let mut changes = brightness.filled(0.0);
         let texture_strength = |_| self.texture * TEXTURE_STRENGTH;
@@ -128,14 +127,15 @@ fn add_row_detail(
 
 /// 1 in the middle tones, fading to 0 at black and white.
 fn midtone_weight(level: f32) -> f32 {
-    1.0 - (2.0 * level - 1.0).powi(2)
+    1.0 - (2.0 * level.clamp(0.0, 1.0) - 1.0).powi(2)
 }
 
 #[cfg(test)]
 mod tests {
-    use image::Rgba;
+    use image::{Rgba, RgbaImage};
 
     use super::*;
+    use crate::effect::AppliesToLevels;
     use crate::protocol::Region;
 
     /// A render at full size of a 400 pixel square from a ten times larger
@@ -166,7 +166,7 @@ mod tests {
         let mut pixels = square_on_grey(square_level);
         LocalContrast::new(&adjustments)
             .unwrap()
-            .apply(&mut pixels, &placement_in_large_image());
+            .apply_to_levels(&mut pixels, &placement_in_large_image());
         pixels
     }
 

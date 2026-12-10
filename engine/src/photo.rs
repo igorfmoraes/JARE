@@ -6,14 +6,26 @@ use std::io::BufReader;
 use std::path::Path;
 
 use image::imageops::{self, FilterType};
-use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader, RgbaImage};
+use image::{
+    DynamicImage, ImageBuffer, ImageDecoder, ImageFormat, ImageReader, Pixel, Rgba, RgbaImage,
+};
 
 use crate::protocol::Region;
 use crate::raw_photo::{is_camera_raw, open_raw};
 
+/// An image with 16 bits per channel, alpha included.
+type SixteenBitImage = ImageBuffer<Rgba<u16>, Vec<u16>>;
+
 /// A decoded image, turned upright according to its EXIF orientation.
 pub struct Photo {
-    pixels: RgbaImage,
+    pixels: StoredPixels,
+}
+
+/// The pixels at the depth the file has, so 16-bit images and RAW files keep
+/// their finer levels, and 8-bit ones take no more memory than they need.
+enum StoredPixels {
+    EightBit(RgbaImage),
+    SixteenBit(SixteenBitImage),
 }
 
 impl Photo {
@@ -36,26 +48,45 @@ impl Photo {
             Some(ImageFormat::Tiff) if is_camera_raw(path) => open_raw(path)?,
             Some(_) => decode(reader)?,
         };
-        Ok(Self {
-            pixels: image.into_rgba8(),
-        })
+        Ok(Self::from_image(image))
+    }
+
+    /// Keeps a decoded image, at 16 bits per channel if it has more than 8.
+    #[must_use]
+    pub fn from_image(image: DynamicImage) -> Self {
+        let color = image.color();
+        let bytes_per_channel = color.bytes_per_pixel() / color.channel_count();
+        let pixels = if bytes_per_channel > 1 {
+            StoredPixels::SixteenBit(image.into_rgba16())
+        } else {
+            StoredPixels::EightBit(image.into_rgba8())
+        };
+        Self { pixels }
     }
 
     /// The width of the full-size image.
     #[must_use]
     pub fn width_pixels(&self) -> u32 {
-        self.pixels.width()
+        match &self.pixels {
+            StoredPixels::EightBit(pixels) => pixels.width(),
+            StoredPixels::SixteenBit(pixels) => pixels.width(),
+        }
     }
 
     /// The height of the full-size image.
     #[must_use]
     pub fn height_pixels(&self) -> u32 {
-        self.pixels.height()
+        match &self.pixels {
+            StoredPixels::EightBit(pixels) => pixels.height(),
+            StoredPixels::SixteenBit(pixels) => pixels.height(),
+        }
     }
 
     /// Cuts out `region`, or takes the whole image when it is `None`, and scales
     /// it down to fit within the given size, keeping its proportions. A region
-    /// that already fits is returned at full size, never scaled up.
+    /// that already fits is returned at full size, never scaled up. The pixels
+    /// keep the depth the photo has: 8-bit ones take a quarter of the memory
+    /// of a [`WorkingImage`](crate::working_image::WorkingImage).
     ///
     /// # Errors
     ///
@@ -66,7 +97,7 @@ impl Photo {
         region: Option<Region>,
         max_width_pixels: u32,
         max_height_pixels: u32,
-    ) -> Result<RgbaImage, String> {
+    ) -> Result<DynamicImage, String> {
         let region = region.unwrap_or_else(|| self.whole());
         if !self.contains(region) {
             return Err(format!(
@@ -75,26 +106,18 @@ impl Photo {
                 self.height_pixels()
             ));
         }
-        let source = imageops::crop_imm(
-            &self.pixels,
-            region.x_pixels,
-            region.y_pixels,
-            region.width_pixels,
-            region.height_pixels,
-        );
-        let (width_pixels, height_pixels) = fit_within(
+        let size_pixels = fit_within(
             (region.width_pixels, region.height_pixels),
             (max_width_pixels, max_height_pixels),
         );
-        if (width_pixels, height_pixels) == (region.width_pixels, region.height_pixels) {
-            return Ok(source.to_image());
-        }
-        Ok(imageops::resize(
-            &*source,
-            width_pixels,
-            height_pixels,
-            FilterType::Triangle,
-        ))
+        Ok(match &self.pixels {
+            StoredPixels::EightBit(pixels) => {
+                DynamicImage::ImageRgba8(scaled_part(pixels, region, size_pixels))
+            }
+            StoredPixels::SixteenBit(pixels) => {
+                DynamicImage::ImageRgba16(scaled_part(pixels, region, size_pixels))
+            }
+        })
     }
 
     fn whole(&self) -> Region {
@@ -116,6 +139,28 @@ impl Photo {
     }
 }
 
+/// `region` of `pixels`, scaled to `size_pixels` unless it already has that size.
+fn scaled_part<Channels>(
+    pixels: &ImageBuffer<Channels, Vec<Channels::Subpixel>>,
+    region: Region,
+    (width_pixels, height_pixels): (u32, u32),
+) -> ImageBuffer<Channels, Vec<Channels::Subpixel>>
+where
+    Channels: Pixel + 'static,
+{
+    let part = imageops::crop_imm(
+        pixels,
+        region.x_pixels,
+        region.y_pixels,
+        region.width_pixels,
+        region.height_pixels,
+    );
+    if (width_pixels, height_pixels) == (region.width_pixels, region.height_pixels) {
+        return part.to_image();
+    }
+    imageops::resize(&*part, width_pixels, height_pixels, FilterType::Triangle)
+}
+
 /// Decodes an ordinary image, turned upright according to its EXIF orientation.
 fn decode(reader: ImageReader<BufReader<File>>) -> Result<DynamicImage, String> {
     let mut decoder = reader.into_decoder().map_err(describe)?;
@@ -132,7 +177,9 @@ fn describe(problem: impl Display) -> String {
 #[cfg(test)]
 impl Photo {
     pub fn from_pixels(pixels: RgbaImage) -> Self {
-        Self { pixels }
+        Self {
+            pixels: StoredPixels::EightBit(pixels),
+        }
     }
 }
 
@@ -202,7 +249,25 @@ mod tests {
         std::fs::remove_file(&path).unwrap();
         let photo = photo.unwrap();
         assert_eq!((photo.width_pixels(), photo.height_pixels()), (8, 4));
-        assert_eq!(photo.pixels.get_pixel(7, 0), &image::Rgba([0, 0, 255, 255]));
+        let pixels = photo.preview(None, 8, 4).unwrap().into_rgba8();
+        assert_eq!(pixels.get_pixel(7, 0), &image::Rgba([0, 0, 255, 255]));
+    }
+
+    #[test]
+    fn a_sixteen_bit_image_keeps_levels_between_eight_bit_ones() {
+        let path = scratch_path("deep.png");
+        let level = 32_833_u16;
+        ImageBuffer::from_pixel(4, 2, image::Rgb([level, 0, u16::MAX]))
+            .save(&path)
+            .unwrap();
+        let photo = Photo::open(&path);
+        std::fs::remove_file(&path).unwrap();
+        let preview = photo.unwrap().preview(None, 4, 2).unwrap().into_rgba32f();
+        let red = preview.get_pixel(0, 0).0[0];
+        assert!(
+            (red - f32::from(level) / 65_535.0).abs() < 1e-6,
+            "red {red}"
+        );
     }
 
     #[test]
@@ -234,7 +299,10 @@ mod tests {
             width_pixels: 2,
             height_pixels: 2,
         };
-        let preview = two_halves().preview(Some(region), 100, 100).unwrap();
+        let preview = two_halves()
+            .preview(Some(region), 100, 100)
+            .unwrap()
+            .into_rgba8();
         assert_eq!(preview.dimensions(), (2, 2));
         assert_eq!(preview.get_pixel(0, 0), &image::Rgba([0, 0, 255, 255]));
     }
@@ -264,7 +332,7 @@ mod tests {
     #[test]
     fn preview_scales_the_pixels() {
         let photo = Photo::from_pixels(RgbaImage::from_pixel(8, 4, image::Rgba([255, 0, 0, 255])));
-        let preview = photo.preview(None, 4, 4).unwrap();
+        let preview = photo.preview(None, 4, 4).unwrap().into_rgba8();
         assert_eq!(preview.dimensions(), (4, 2));
         assert_eq!(preview.get_pixel(0, 0), &image::Rgba([255, 0, 0, 255]));
     }

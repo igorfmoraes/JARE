@@ -1,12 +1,11 @@
 //! Vignette: darkening or lightening the edges of the final, cropped image.
 
-use image::RgbaImage;
-
 use crate::adjustments::{Adjustments, fraction};
 use crate::effect::Effect;
 use crate::placement::Placement;
 use crate::rows::{for_each_pixel_together, update_color_channels};
 use crate::srgb;
+use crate::working_image::WorkingImage;
 
 /// Where the fade is centered at midpoint 0, as a distance from the center
 /// where 1 reaches the middle of each edge.
@@ -46,7 +45,7 @@ impl Vignette {
 impl Effect for Vignette {
     /// Darkens or lightens the edges of a render placed at `placement`, in
     /// light rather than in brightness, as a lens does.
-    fn apply(&self, pixels: &mut RgbaImage, placement: &Placement) {
+    fn apply(&self, pixels: &mut WorkingImage, placement: &Placement) {
         let shape = Shape::new(self, placement.image_size_pixels);
         for_each_pixel_together(pixels, |column, row, pixel| {
             let weight = shape.weight(placement.image_position(column, row));
@@ -60,15 +59,15 @@ impl Vignette {
         clippy::cast_possible_truncation,
         reason = "weights lie between 0 and 1"
     )]
-    fn shade(&self, level: u8, weight: f64) -> u8 {
-        let light = srgb::light_of_level(level);
+    fn shade(&self, level: f32, weight: f64) -> f32 {
+        let light = srgb::light_of(level);
         let strength = self.amount * weight as f32;
         let shaded = if strength < 0.0 {
             light * (1.0 + strength)
         } else {
             light + (1.0 - light) * strength
         };
-        srgb::level_of_light(shaded)
+        srgb::level_of(shaded)
     }
 }
 
@@ -128,9 +127,10 @@ fn smoothstep(start: f64, end: f64, value: f64) -> f64 {
 
 #[cfg(test)]
 mod tests {
-    use image::Rgba;
+    use image::{Rgba, RgbaImage};
 
     use super::*;
+    use crate::effect::AppliesToLevels;
     use crate::protocol::Region;
 
     fn after(adjustments: Adjustments) -> RgbaImage {
@@ -147,7 +147,7 @@ mod tests {
         };
         Vignette::new(&adjustments)
             .unwrap()
-            .apply(&mut pixels, &placement);
+            .apply_to_levels(&mut pixels, &placement);
         pixels
     }
 

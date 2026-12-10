@@ -4,8 +4,6 @@
 //! contrast of detail and its sharpness, and finally the vignette and grain,
 //! which belong to the lens and the film.
 
-use image::RgbaImage;
-
 use crate::adjustments::Adjustments;
 use crate::color_noise_reduction::ColorNoiseReduction;
 use crate::colorfulness::Colorfulness;
@@ -18,6 +16,7 @@ use crate::placement::Placement;
 use crate::sharpening::Sharpening;
 use crate::tone_curve::ToneCurve;
 use crate::vignette::Vignette;
+use crate::working_image::WorkingImage;
 
 /// The effects a set of adjustments asks for, in the order they apply.
 pub struct Development {
@@ -45,7 +44,7 @@ impl Development {
     }
 
     /// Applies every effect to `pixels`, a render placed at `placement`.
-    pub fn apply(&self, pixels: &mut RgbaImage, placement: &Placement) {
+    pub fn apply(&self, pixels: &mut WorkingImage, placement: &Placement) {
         for effect in &self.effects {
             effect.apply(pixels, placement);
         }
