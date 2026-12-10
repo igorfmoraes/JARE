@@ -8,5 +8,6 @@ src/aspect-ratios.js
 src/crop-rotate-panel.js
 src/image-file-types.js
 src/library-tile.js
+src/show-original-button.js
 src/window.js
 src/window.ui

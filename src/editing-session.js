@@ -13,6 +13,10 @@ import GObject from 'gi://GObject';
  * it. When anything changes, the preview is rendered again. Only one such render runs at a time, and the next one uses
  * whatever the values are by then, so dragging a slider never piles up work.
  *
+ * While `shows-original` is set, renders leave out the adjustments but keep
+ * the geometry, so the original lines up with the edited image. Changing an
+ * adjustment or opening another image shows the edits again.
+ *
  * Signals:
  * - `image-opened` (widthPixels, heightPixels): a different image is now open,
  *   with this original size. Always followed by `image-size-changed`.
@@ -23,6 +27,11 @@ import GObject from 'gi://GObject';
  *   Previously rendered regions are out of date.
  */
 export const EditingSession = GObject.registerClass({
+    Properties: {
+        'shows-original': GObject.ParamSpec.boolean(
+            'shows-original', null, 'Whether renders leave out the adjustments',
+            GObject.ParamFlags.READWRITE, false),
+    },
     Signals: {
         'image-opened': {param_types: [GObject.TYPE_UINT, GObject.TYPE_UINT]},
         'image-size-changed': {param_types: [GObject.TYPE_UINT, GObject.TYPE_UINT]},
@@ -43,6 +52,7 @@ export const EditingSession = GObject.registerClass({
     #isLoading = false;
     #isRefreshing = false;
     #wantsRefresh = false;
+    #showsOriginal = false;
 
     /**
      * @param {object} dependencies - the services the session works with
@@ -61,8 +71,26 @@ export const EditingSession = GObject.registerClass({
         this.#adjustmentValues = adjustmentValues;
         this.#imageGeometry = imageGeometry;
         this.#engine.connect('restarted', () => this.#reloadAfterRestart());
-        this.#adjustmentValues.connect('changed', () => this.#refreshPreview());
+        this.#adjustmentValues.connect('changed', () => {
+            this.showsOriginal = false;
+            this.#refreshPreview();
+        });
         this.#imageGeometry.connect('changed', () => this.#followGeometry());
+    }
+
+    /** @returns {boolean} whether renders leave out the adjustments, to compare with the original */
+    get showsOriginal() {
+        return this.#showsOriginal;
+    }
+
+    /** @param {boolean} showsOriginal - true to render without the adjustments */
+    set showsOriginal(showsOriginal) {
+        if (showsOriginal === this.#showsOriginal) {
+            return;
+        }
+        this.#showsOriginal = showsOriginal;
+        this.notify('shows-original');
+        this.#refreshPreview();
     }
 
     /**
@@ -132,6 +160,9 @@ export const EditingSession = GObject.registerClass({
     async #load({isNewImage}) {
         const loadNumber = ++this.#loadNumber;
         this.#isLoading = true;
+        if (isNewImage) {
+            this.showsOriginal = false;
+        }
         try {
             return await this.#openAndRender(loadNumber, isNewImage);
         } finally {
@@ -245,7 +276,7 @@ export const EditingSession = GObject.registerClass({
             max_height_pixels: bounds.heightPixels,
             output_path: framePath,
             region,
-            adjustments: this.#adjustmentValues.toObject(),
+            adjustments: this.#showsOriginal ? {} : this.#adjustmentValues.toObject(),
             geometry: this.#engineGeometry(),
         });
         return {

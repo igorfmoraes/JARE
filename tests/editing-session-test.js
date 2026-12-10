@@ -244,6 +244,22 @@ test('saved edits are shown from the first preview on', () => withSession(async 
     assert(imageGeometry.toSaved().quarter_turns === 1, 'the geometry was not restored');
 }));
 
+test('the original leaves out the adjustments until one is changed', () => withSession(async ({session, adjustmentValues}) => {
+    await session.open(createImage('grey-4x4.png', 4, 4, grey), {widthPixels: 4, heightPixels: 4});
+    let edited = waitForSignal(session, 'preview-changed');
+    adjustmentValues.set('exposure', 2);
+    const [brightened] = await edited;
+    const original = waitForSignal(session, 'preview-changed');
+    session.showsOriginal = true;
+    const [unadjusted] = await original;
+    assert(samePixel(firstPixel(unadjusted), grey), `the original is ${firstPixel(unadjusted)}`);
+    assert(firstPixel(brightened)[0] > grey[0] + 20, `the edit was not shown: ${firstPixel(brightened)}`);
+    edited = waitForSignal(session, 'preview-changed');
+    adjustmentValues.set('exposure', 1);
+    const [adjustedAgain] = await edited;
+    assert(!session.showsOriginal && firstPixel(adjustedAgain)[0] > grey[0] + 10, 'changing a slider kept the original');
+}));
+
 test('thumbnails show saved edits and are kept until the photo is edited again', () => withSession(async ({engine, previewFrames}) => {
     const file = createImage('grey-8x4.png', 8, 4, grey);
     const editStore = {load: () => parseSavedEdits('{"format": 1, "adjustments": {"exposure": 2}}')};

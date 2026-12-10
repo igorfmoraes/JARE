@@ -81,6 +81,7 @@ export const Window = GObject.registerClass({
         this.#sidebar.connect('notify::open-category', () => this.#followCropEditing());
         this.#addOpenAction();
         this.#addLibraryActions();
+        this.add_action(new Gio.PropertyAction({name: 'show-original', object: editingSession, propertyName: 'shows-original'}));
         this.#addZoomActions();
         this.#acceptDroppedFiles(this._empty_state);
         this.#acceptDroppedFiles(this._library_area);

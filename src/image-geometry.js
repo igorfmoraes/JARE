@@ -92,7 +92,7 @@ export const ImageGeometry = GObject.registerClass({
     /** @returns {boolean} whether the crop shape can be turned between landscape and portrait */
     get canChangeOrientation() {
         const ratio = this.#landscapeWidthToHeight();
-        return ratio !== null && ratio !== 1;
+        return ratio !== null && ratio !== 1 && this.#aspectRatioName !== 'original';
     }
 
     /** @returns {{widthPixels: number, heightPixels: number}} the size of the turned, uncropped image */
@@ -103,6 +103,10 @@ export const ImageGeometry = GObject.registerClass({
 
     /** @returns {number|null} the width-to-height ratio the crop keeps, or null for any shape */
     get widthToHeight() {
+        if (this.#aspectRatioName === 'original') {
+            const {widthPixels, heightPixels} = this.turnedSize;
+            return widthPixels / heightPixels;
+        }
         const ratio = this.#landscapeWidthToHeight();
         if (ratio === null) {
             return null;
@@ -171,6 +175,9 @@ export const ImageGeometry = GObject.registerClass({
      */
     setAspectRatio(name) {
         this.#aspectRatioName = name;
+        if (name === 'original') {
+            this.#isPortrait = this.turnedSize.heightPixels > this.turnedSize.widthPixels;
+        }
         this.#fitCropToShape();
     }
 

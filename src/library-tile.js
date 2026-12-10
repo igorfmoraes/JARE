@@ -5,6 +5,7 @@ import GObject from 'gi://GObject';
 import Gtk from 'gi://Gtk';
 import Pango from 'gi://Pango';
 
+import {EngineUnavailableError} from './engine-errors.js';
 import {ThumbnailPicture} from './thumbnail-picture.js';
 
 /** The width and height of the square a thumbnail fits in. */
@@ -86,6 +87,11 @@ export const LibraryTile = GObject.registerClass({
                 this.#placeholder.visible = false;
             }
         } catch (renderError) {
+            // The engine stopped, at quit or in a crash, so the photo itself
+            // may be fine: it keeps its placeholder rather than a broken image.
+            if (renderError instanceof EngineUnavailableError) {
+                return;
+            }
             logError(renderError, `Could not show ${photo.file.get_uri()}`);
             if (photo === this.#photo) {
                 this.#picture.texture = null;

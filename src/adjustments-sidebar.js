@@ -8,6 +8,7 @@ import {adjustmentCategories} from './adjustment-categories.js';
 import {adjustmentPanels} from './adjustment-definitions.js';
 import {AdjustmentRow} from './adjustment-row.js';
 import {CropRotatePanel} from './crop-rotate-panel.js';
+import {ShowOriginalButton} from './show-original-button.js';
 
 const panelWidthLogicalPixels = 240;
 const categoryListWidthLogicalPixels = 200;
@@ -23,6 +24,8 @@ const noCategory = '';
  *
  * Panels are built from `adjustmentPanels`: one slider per adjustment, in
  * sections separated by lines. Crop & Rotate has its own controls instead.
+ *
+ * Below the categories, a button compares the photo with its original.
  */
 export const AdjustmentsSidebar = GObject.registerClass({
     GTypeName: 'JareAdjustmentsSidebar',
@@ -134,6 +137,8 @@ export const AdjustmentsSidebar = GObject.registerClass({
         for (const category of adjustmentCategories) {
             categoryList.append(this.#createCategoryButton(category));
         }
+        categoryList.append(new Gtk.Separator({orientation: Gtk.Orientation.HORIZONTAL, valign: Gtk.Align.END, vexpand: true}));
+        categoryList.append(new ShowOriginalButton());
         return categoryList;
     }
 

@@ -23,6 +23,7 @@
     <file>image-geometry.js</file>
     <file>crop-frame.js</file>
     <file>crop-rotate-panel.js</file>
+    <file>show-original-button.js</file>
     <file>saved-edits.js</file>
     <file>edit-store.js</file>
     <file>edit-autosaver.js</file>

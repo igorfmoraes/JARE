@@ -123,6 +123,19 @@ test('the original shape follows the image', () => {
     assert(geometry.widthToHeight === 0.5, `ratio after turning ${geometry.widthToHeight}`);
 });
 
+test('the original shape ignores the orientation picked for another shape', () => {
+    const geometry = landscapeGeometry();
+    geometry.setAspectRatio('3:2');
+    geometry.toggleOrientation();
+    geometry.setAspectRatio('original');
+    const crop = geometry.cropPixels;
+    assert(geometry.widthToHeight === 2 && crop.width / crop.height === 2, `ratio ${geometry.widthToHeight}, crop ${rounded(crop)}`);
+    assert(!geometry.canChangeOrientation, 'the original shape can be turned');
+    const restored = landscapeGeometry();
+    restored.restore({...geometry.toSaved(), is_portrait: true});
+    assert(restored.widthToHeight === 2, `restored ratio ${restored.widthToHeight}`);
+});
+
 test('flipping negates the straightening, and reset forgets it', () => {
     const adjustmentValues = new AdjustmentValues();
     const geometry = landscapeGeometry(adjustmentValues);
