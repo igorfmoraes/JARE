@@ -1,0 +1,62 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+jobs:
+  check-version:
+    name: Check the tag matches the version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: version
+        name: Compare the tag with meson.build and the metainfo
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          grep --quiet --fixed-strings "version: '${version}'," meson.build ||
+            { echo "::error::meson.build does not declare version ${version}"; exit 1; }
+          grep --quiet --fixed-strings "<release version=\"${version}\"" data/io.github.igorfmoraes.JARE.metainfo.xml.in ||
+            { echo "::error::The metainfo has no release entry for ${version}"; exit 1; }
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+
+  ci:
+    name: CI
+    needs: check-version
+    uses: ./.github/workflows/ci.yml
+
+  publish:
+    name: Publish the release
+    needs: [check-version, ci]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: JARE-*
+          merge-multiple: true
+      - name: Create the GitHub release with the Flatpak bundle
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.check-version.outputs.version }}
+        run: |
+          mv JARE.flatpak "JARE-${VERSION}.flatpak"
+          gh release create "${GITHUB_REF_NAME}" "JARE-${VERSION}.flatpak" \
+            --title "JARE ${VERSION}" \
+            --notes-file - <<NOTES
+          Install the attached bundle with:
+
+          \`\`\`sh
+          flatpak install --user JARE-${VERSION}.flatpak
+          \`\`\`
+
+          It needs the GNOME 51 runtime, which Flatpak downloads from Flathub if it is not installed yet.
+          NOTES

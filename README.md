@@ -50,6 +50,18 @@ Every planned feature is implemented, and JARE is getting ready for its first re
   Preferences, where you can also free the space thumbnails take.
 - **Light and dark** styles, following the system or chosen in the menu.
 
+## Installing
+
+Download the `.flatpak` file from the
+[latest release](https://github.com/igorfmoraes/JARE/releases/latest) and run:
+
+```sh
+flatpak install --user JARE-0.1.0.flatpak
+```
+
+Flatpak downloads the GNOME runtime from [Flathub](https://flathub.org/setup)
+if you do not have it yet.
+
 ## Architecture
 
 | Part   | Technology                                  |
@@ -107,6 +119,18 @@ The Flatpak build has no network access, so the engine's crates are listed in
 ```sh
 python3 build-aux/generate-cargo-sources.py engine/Cargo.lock build-aux/cargo-sources.json
 ```
+
+## Releasing
+
+Every push and pull request is checked on GitHub Actions: lint, engine tests
+and clippy, and a full Flatpak build that runs every test. To release:
+
+1. Set the version in `meson.build`, and add a `<release>` entry with its date
+   and notes to `data/io.github.igorfmoraes.JARE.metainfo.xml.in`.
+2. Commit, then tag and push: `git tag v0.1.0 && git push origin v0.1.0`.
+
+The release workflow checks the tag matches both, runs the same checks, and
+publishes a GitHub release with the Flatpak bundle attached.
 
 ## License
 

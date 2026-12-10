@@ -46,9 +46,17 @@
     <control>pointing</control>
   </supports>
   <releases>
-    <release version="0.1.0" date="2026-12-03">
+    <release version="0.1.0" date="2026-12-10">
       <description>
-        <p>Initial development version.</p>
+        <p>The first release, with all the initially planned features:</p>
+        <ul>
+          <li>Light, color, effects and detail adjustments with exact values</li>
+          <li>Crop with aspect ratio presets, straighten, rotate and flip</li>
+          <li>Camera RAW support, with edits processed in 32-bit floating point</li>
+          <li>A library of your edited photos, saved as you go</li>
+          <li>Export to JPEG, PNG, 16-bit TIFF and lossless WebP</li>
+          <li>Changeable keyboard shortcuts</li>
+        </ul>
       </description>
     </release>
   </releases>
