@@ -1,5 +1,44 @@
-<?xml version="1.0" encoding="utf-8" ?>
-<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="16.040283" height="16" viewBox="0 0 16.040283 16">
-	<path fill="none" stroke="#222" stroke-width="2" stroke-miterlimit="4" transform="translate(-3807.98 -308)" d="M3817.7671 320.52444C3817.0161 321.94293 3814.9834 321.94293 3814.2319 320.52444L3810.2144 312.93558C3809.5098 311.60373 3810.4751 310.00021 3811.9819 310.00003L3820.0171 310.00003C3821.5239 310.00027 3822.4897 311.60376 3821.7847 312.93558L3817.7671 320.52444L3817.7671 320.52444"/>
-	<path fill="#222" transform="translate(-3807.98 -308)" d="M3822.4995 310.80002L3815.9995 321.80002L3815.9995 310.80002L3822.4995 310.80002Z"/>
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<svg
+   width="16.040283"
+   height="16"
+   viewBox="0 0 16.040283 16"
+   version="1.1"
+   id="svg2"
+   sodipodi:docname="sharpness-symbolic.svg"
+   inkscape:version="1.4.4 (dcaf3e7d9e, 2026-05-05)"
+   xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+   xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+   xmlns="http://www.w3.org/2000/svg"
+   xmlns:svg="http://www.w3.org/2000/svg">
+  <defs
+     id="defs2" />
+  <sodipodi:namedview
+     id="namedview2"
+     pagecolor="#ffffff"
+     bordercolor="#000000"
+     borderopacity="0.25"
+     inkscape:showpageshadow="2"
+     inkscape:pageopacity="0.0"
+     inkscape:pagecheckerboard="0"
+     inkscape:deskcolor="#d1d1d1"
+     inkscape:zoom="72.5"
+     inkscape:cx="8.0137931"
+     inkscape:cy="8"
+     inkscape:window-width="2560"
+     inkscape:window-height="1371"
+     inkscape:window-x="0"
+     inkscape:window-y="0"
+     inkscape:window-maximized="1"
+     inkscape:current-layer="svg2" />
+  <path
+     style="baseline-shift:baseline;display:inline;overflow:visible;vector-effect:none;fill:#222222;enable-background:accumulate;stop-color:#000000;stop-opacity:1;opacity:1"
+     d="m 3811.9824,309 c -2.2162,2.6e-4 -3.6886,2.44353 -2.6523,4.40234 v 0.002 l 4.0176,7.58789 c 1.1007,2.07766 4.2025,2.07794 5.3027,0 l 4.0176,-7.58789 c 1.0369,-1.9589 -0.4342,-4.40395 -2.6504,-4.4043 z m 0,2 h 8.0352 c 0.7974,1.3e-4 1.2558,0.76206 0.8828,1.4668 l -4.0176,7.58984 c -0.4018,0.75903 -1.3653,0.75932 -1.7676,0 l -4.0175,-7.58789 v -0.002 c -0.371,-0.70431 0.088,-1.4667 0.8847,-1.4668 z"
+     id="path1"
+     transform="translate(-3807.98 -308)" />
+  <path
+     fill="#222"
+     transform="translate(-3807.98 -308)"
+     d="M3822.4995 310.80002L3815.9995 321.80002L3815.9995 310.80002L3822.4995 310.80002Z"
+     id="path2" />
 </svg>
