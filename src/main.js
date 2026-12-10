@@ -15,6 +15,7 @@ import {ImageGeometry} from './image-geometry.js';
 import {Library} from './library.js';
 import {PhotoExporter} from './photo-exporter.js';
 import {PreviewFrames} from './preview-frames.js';
+import {ShortcutSettings} from './shortcut-settings.js';
 import {ThumbnailCache} from './thumbnail-cache.js';
 import {ThumbnailRenderer} from './thumbnail-renderer.js';
 
@@ -46,6 +47,7 @@ export function main(commandLineArguments) {
     const windowServices = {
         editingSession, adjustmentValues, imageGeometry, library, editStore, editAutosaver, thumbnailRenderer, settings, photoExporter,
     };
-    const application = new Application({engine, settings, editingSession, editAutosaver, windowServices});
+    const shortcutSettings = new ShortcutSettings({settings});
+    const application = new Application({engine, settings, editingSession, editAutosaver, shortcutSettings, thumbnailCache, windowServices});
     return application.run(commandLineArguments);
 }

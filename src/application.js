@@ -3,6 +3,8 @@ import Gio from 'gi://Gio';
 import GObject from 'gi://GObject';
 import Gtk from 'gi://Gtk';
 
+import {createKeyboardShortcutsDialog} from './keyboard-shortcuts-dialog.js';
+import {PreferencesDialog} from './preferences-dialog.js';
 import {Window} from './window.js';
 
 const colorSchemes = Object.freeze({
@@ -19,6 +21,9 @@ class Application extends Adw.Application {
     #settings;
     #editingSession;
     #editAutosaver;
+    #shortcutSettings;
+    #thumbnailCache;
+    #library;
     #windowServices;
 
     /**
@@ -30,9 +35,14 @@ class Application extends Adw.Application {
      *   image being edited, closed when the application quits
      * @param {import('./edit-autosaver.js').EditAutosaver} dependencies.editAutosaver - saves the
      *   edits of that image, one last time when the application quits
-     * @param {object} dependencies.windowServices - everything the window is built with; see `Window`
+     * @param {import('./shortcut-settings.js').ShortcutSettings} dependencies.shortcutSettings - the
+     *   keyboard shortcuts in use, changed in Preferences
+     * @param {import('./thumbnail-cache.js').ThumbnailCache} dependencies.thumbnailCache - the kept
+     *   thumbnails, tidied in Preferences
+     * @param {object} dependencies.windowServices - everything the window is built with; see `Window`,
+     *   whose `library` Preferences also uses
      */
-    constructor({engine, settings, editingSession, editAutosaver, windowServices}) {
+    constructor({engine, settings, editingSession, editAutosaver, shortcutSettings, thumbnailCache, windowServices}) {
         super({
             applicationId: pkg.name,
             flags: Gio.ApplicationFlags.HANDLES_OPEN,
@@ -42,22 +52,19 @@ class Application extends Adw.Application {
         this.#settings = settings;
         this.#editingSession = editingSession;
         this.#editAutosaver = editAutosaver;
+        this.#shortcutSettings = shortcutSettings;
+        this.#thumbnailCache = thumbnailCache;
+        this.#library = windowServices.library;
         this.#windowServices = windowServices;
     }
 
     vfunc_startup() {
         super.vfunc_startup();
-        this.#addAction('quit', () => this.quit(), ['<Control>q']);
+        this.#addAction('quit', () => this.quit());
         this.#addAction('about', () => this.#presentAboutDialog());
-        this.set_accels_for_action('window.close', ['<Control>w']);
-        this.set_accels_for_action('win.open', ['<Control>o']);
-        this.set_accels_for_action('win.show-library', ['<Alt>Left']);
-        this.set_accels_for_action('win.export', ['<Control>e']);
-        this.set_accels_for_action('win.show-original', ['backslash']);
-        this.set_accels_for_action('win.zoom-in', ['<Control>plus', '<Control>equal', '<Control>KP_Add']);
-        this.set_accels_for_action('win.zoom-out', ['<Control>minus', '<Control>KP_Subtract']);
-        this.set_accels_for_action('win.zoom-to-fit', ['<Control>0', '<Control>KP_0']);
-        this.set_accels_for_action('win.zoom-to-original-size', ['<Control>1', '<Control>KP_1']);
+        this.#addAction('preferences', () => this.#presentPreferences());
+        this.#addAction('shortcuts', () => createKeyboardShortcutsDialog(this.#shortcutSettings).present(this.activeWindow));
+        this.#shortcutSettings.follow(this);
         this.#followColorSchemeSetting();
         this.#startEngine();
     }
@@ -104,17 +111,25 @@ class Application extends Adw.Application {
     }
 
     /**
-     * Registers an application-wide action, reachable as `app.<name>`.
+     * Registers an application-wide action, reachable as `app.<name>`. Its
+     * shortcuts come from `ShortcutSettings`.
      *
      * @param {string} name - the action name, without the `app.` prefix
      * @param {Function} onActivate - called every time the action is triggered
-     * @param {string[]} [accelerators] - keyboard shortcuts in GTK accelerator syntax
      */
-    #addAction(name, onActivate, accelerators = []) {
+    #addAction(name, onActivate) {
         const action = new Gio.SimpleAction({name});
         action.connect('activate', onActivate);
         this.add_action(action);
-        this.set_accels_for_action(`app.${name}`, accelerators);
+    }
+
+    #presentPreferences() {
+        const preferences = new PreferencesDialog({
+            shortcutSettings: this.#shortcutSettings,
+            thumbnailCache: this.#thumbnailCache,
+            library: this.#library,
+        });
+        preferences.present(this.activeWindow);
     }
 
     #presentAboutDialog() {

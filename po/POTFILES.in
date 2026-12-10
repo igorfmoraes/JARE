@@ -6,6 +6,7 @@ src/adjustment-definitions.js
 src/adjustment-row.js
 src/application.js
 src/aspect-ratios.js
+src/configurable-shortcuts.js
 src/crop-frame.js
 src/crop-rotate-panel.js
 src/export-dialog.js
@@ -13,6 +14,9 @@ src/export-formats.js
 src/image-file-types.js
 src/library-tile.js
 src/photo-view.js
+src/shortcut-dialog.js
+src/shortcuts-preferences-page.js
 src/show-original-button.js
+src/storage-preferences-page.js
 src/window.js
 src/window.ui

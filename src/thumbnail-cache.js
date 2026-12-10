@@ -76,12 +76,100 @@ export class ThumbnailCache {
         }
     }
 
+    /**
+     * How much space the thumbnails take.
+     *
+     * @param {Gio.File[]} keptPhotos - the photos still in the library
+     * @returns {{totalBytes: number, unusedBytes: number}} all of them, and those
+     *   of photos no longer in the library
+     */
+    usage(keptPhotos) {
+        const keptNames = directoryNamesOf(keptPhotos);
+        let totalBytes = 0;
+        let unusedBytes = 0;
+        for (const directory of this.#photoDirectories()) {
+            const sizeBytes = filesSizeBytes(directory);
+            totalBytes += sizeBytes;
+            unusedBytes += keptNames.has(directory.get_basename()) ? 0 : sizeBytes;
+        }
+        return {totalBytes, unusedBytes};
+    }
+
+    /**
+     * Deletes the thumbnails of photos no longer in the library.
+     *
+     * @param {Gio.File[]} keptPhotos - the photos still in the library
+     */
+    removeUnused(keptPhotos) {
+        const keptNames = directoryNamesOf(keptPhotos);
+        for (const directory of this.#photoDirectories()) {
+            if (!keptNames.has(directory.get_basename())) {
+                deleteDirectory(directory);
+            }
+        }
+    }
+
+    /** Deletes every thumbnail; they are made again when the library needs them. */
+    clear() {
+        for (const directory of this.#photoDirectories()) {
+            deleteDirectory(directory);
+        }
+    }
+
+    #photoDirectories() {
+        return childrenOf(Gio.File.new_for_path(this.#directoryPath));
+    }
+
     #photoDirectoryPath(photo) {
         return GLib.build_filenamev([this.#directoryPath, checksum(photo.get_uri())]);
     }
 
     #thumbnailPath(photo, fingerprint) {
         return GLib.build_filenamev([this.#photoDirectoryPath(photo), `${checksum(fingerprint)}.jpg`]);
+    }
+}
+
+function directoryNamesOf(photos) {
+    return new Set(photos.map(photo => checksum(photo.get_uri())));
+}
+
+/** The files and directories in `directory`; none when it does not exist. */
+function childrenOf(directory) {
+    try {
+        const children = [];
+        for (const information of directory.enumerate_children('standard::name', Gio.FileQueryInfoFlags.NOFOLLOW_SYMLINKS, null)) {
+            children.push(directory.get_child(information.get_name()));
+        }
+        return children;
+    } catch (listError) {
+        if (!listError.matches?.(Gio.IOErrorEnum, Gio.IOErrorEnum.NOT_FOUND)) {
+            logError(listError, `Could not list ${directory.get_path()}`);
+        }
+        return [];
+    }
+}
+
+function filesSizeBytes(directory) {
+    return childrenOf(directory).reduce((totalBytes, file) => totalBytes + sizeBytesOf(file), 0);
+}
+
+function sizeBytesOf(file) {
+    try {
+        return file.query_info('standard::size', Gio.FileQueryInfoFlags.NOFOLLOW_SYMLINKS, null).get_size();
+    } catch (queryError) {
+        logError(queryError, `Could not measure ${file.get_path()}`);
+        return 0;
+    }
+}
+
+function deleteDirectory(directory) {
+    try {
+        for (const file of childrenOf(directory)) {
+            file.delete(null);
+        }
+        directory.delete(null);
+    } catch (deleteError) {
+        logError(deleteError, `Could not delete ${directory.get_path()}`);
     }
 }
 

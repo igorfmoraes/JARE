@@ -38,6 +38,13 @@
     <file>thumbnail-picture.js</file>
     <file>thumbnail-renderer.js</file>
     <file>thumbnail-cache.js</file>
+    <file>configurable-shortcuts.js</file>
+    <file>shortcut-settings.js</file>
+    <file>shortcut-dialog.js</file>
+    <file>keyboard-shortcuts-dialog.js</file>
+    <file>shortcuts-preferences-page.js</file>
+    <file>storage-preferences-page.js</file>
+    <file>preferences-dialog.js</file>
   </gresource>
   <gresource prefix="/io/github/igorfmoraes/JARE">
     <file>window.ui</file>

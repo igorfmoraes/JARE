@@ -34,5 +34,10 @@
       <summary>Export size</summary>
       <description>The longest the longer side of exported photos may be, in pixels, or 0 for full size.</description>
     </key>
+    <key name="shortcuts" type="a{sas}">
+      <default>{}</default>
+      <summary>Changed keyboard shortcuts</summary>
+      <description>The shortcuts of each action the user changed, in GTK accelerator syntax; an empty list disables the action's shortcuts. Actions not listed keep their defaults.</description>
+    </key>
   </schema>
 </schemalist>

@@ -44,3 +44,9 @@ test(
   gjs,
   args: ['-m', files('library-test.js')],
 )
+
+test(
+  'Preferences',
+  gjs,
+  args: ['-m', files('preferences-test.js')],
+)
