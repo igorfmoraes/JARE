@@ -156,7 +156,7 @@ export const Window = GObject.registerClass({
         } catch (openError) {
             logError(openError, `Could not open ${image.get_uri()}`);
             this._loading_spinner.visible = false;
-            this.#showToast(_('Could not open “%s”. Check that the file still exists and is a JPEG, PNG, TIFF or WebP image.').format(image.get_basename()));
+            this.#showToast(_('Could not open “%s”. Check that the file still exists and is a JPEG, PNG, TIFF, WebP or camera RAW image.').format(image.get_basename()));
             this.#showLibrary();
         }
     }

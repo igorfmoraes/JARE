@@ -2,13 +2,16 @@ import Gio from 'gi://Gio';
 import Gtk from 'gi://Gtk';
 
 /**
- * The image formats JARE opens. Keep in step with `MimeType` in the desktop file.
+ * The image formats JARE opens. Camera RAW formats all descend from
+ * `image/x-dcraw`, which stands for every one of them. Keep in step with
+ * `MimeType` in the desktop file, which names the RAW formats one by one.
  */
 export const supportedImageMimeTypes = Object.freeze([
     'image/jpeg',
     'image/png',
     'image/tiff',
     'image/webp',
+    'image/x-dcraw',
 ]);
 
 /**
@@ -31,6 +34,5 @@ export function createImageFileFilter() {
  */
 export function isSupportedImage(file) {
     const [contentType] = Gio.content_type_guess(file.get_basename(), null);
-    const mimeType = Gio.content_type_get_mime_type(contentType);
-    return supportedImageMimeTypes.includes(mimeType);
+    return supportedImageMimeTypes.some(mimeType => Gio.content_type_is_mime_type(contentType, mimeType));
 }

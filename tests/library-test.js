@@ -6,6 +6,7 @@ import {AdjustmentValues} from '../src/adjustment-values.js';
 import {EditAutosaver} from '../src/edit-autosaver.js';
 import {EditStore} from '../src/edit-store.js';
 import {ImageGeometry} from '../src/image-geometry.js';
+import {isSupportedImage} from '../src/image-file-types.js';
 import {exportFileName, exportFormats} from '../src/export-formats.js';
 import {Library} from '../src/library.js';
 import {describeEdits, engineEdits, parseSavedEdits} from '../src/saved-edits.js';
@@ -169,6 +170,16 @@ test('an export is offered a name of its own, never the original', () => {
     assert(exportFileName(photo('beach.JPG'), jpeg) === 'beach-edited.jpg', exportFileName(photo('beach.JPG'), jpeg));
     assert(exportFileName(photo('notes.v2.png'), png) === 'notes.v2-edited.png', exportFileName(photo('notes.v2.png'), png));
     assert(exportFileName(photo('.hidden'), png) === '.hidden-edited.png', exportFileName(photo('.hidden'), png));
+});
+
+test('camera RAW files are added to the library along with ordinary images', () => {
+    const accepted = ['beach.jpg', 'shot.CR2', 'shot.NEF', 'shot.ARW', 'shot.RAF', 'shot.dng', 'scan.tif'];
+    for (const name of accepted) {
+        assert(isSupportedImage(photo(name)), `${name} was turned away`);
+    }
+    for (const name of ['notes.txt', 'clip.mp4']) {
+        assert(!isSupportedImage(photo(name)), `${name} was taken for an image`);
+    }
 });
 
 runTestsAndExit({afterAll: () => removeDirectory(scratchDirectoryPath)});

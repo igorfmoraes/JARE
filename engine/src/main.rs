@@ -23,6 +23,7 @@ mod noise_reduction;
 mod photo;
 mod placement;
 mod protocol;
+mod raw_photo;
 mod responses;
 mod rows;
 mod scaled_previews;

@@ -1,11 +1,15 @@
 //! The image being edited, decoded into memory.
 
+use std::fmt::Display;
+use std::fs::File;
+use std::io::BufReader;
 use std::path::Path;
 
 use image::imageops::{self, FilterType};
-use image::{DynamicImage, ImageDecoder, ImageReader, ImageResult, RgbaImage};
+use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader, RgbaImage};
 
 use crate::protocol::Region;
+use crate::raw_photo::{is_camera_raw, open_raw};
 
 /// A decoded image, turned upright according to its EXIF orientation.
 pub struct Photo {
@@ -13,18 +17,25 @@ pub struct Photo {
 }
 
 impl Photo {
-    /// Decodes the image file at `path`, recognising the format from its contents.
+    /// Decodes the image file at `path`, recognising the format from its
+    /// contents. Camera RAW files are developed as they are opened.
     ///
     /// # Errors
     ///
-    /// Returns an error when the file cannot be read or is not a supported image.
-    pub fn open(path: &Path) -> ImageResult<Self> {
-        let mut decoder = ImageReader::open(path)?
-            .with_guessed_format()?
-            .into_decoder()?;
-        let orientation = decoder.orientation()?;
-        let mut image = DynamicImage::from_decoder(decoder)?;
-        image.apply_orientation(orientation);
+    /// Returns a description of the problem when the file cannot be read or is
+    /// not a supported image.
+    pub fn open(path: &Path) -> Result<Self, String> {
+        let reader = ImageReader::open(path)
+            .map_err(describe)?
+            .with_guessed_format()
+            .map_err(describe)?;
+        // Many RAW formats are TIFF files underneath; read as a TIFF, even a
+        // damaged one would seem to open, showing the small preview inside it.
+        let image = match reader.format() {
+            None => open_raw(path)?,
+            Some(ImageFormat::Tiff) if is_camera_raw(path) => open_raw(path)?,
+            Some(_) => decode(reader)?,
+        };
         Ok(Self {
             pixels: image.into_rgba8(),
         })
@@ -105,6 +116,19 @@ impl Photo {
     }
 }
 
+/// Decodes an ordinary image, turned upright according to its EXIF orientation.
+fn decode(reader: ImageReader<BufReader<File>>) -> Result<DynamicImage, String> {
+    let mut decoder = reader.into_decoder().map_err(describe)?;
+    let orientation = decoder.orientation().map_err(describe)?;
+    let mut image = DynamicImage::from_decoder(decoder).map_err(describe)?;
+    image.apply_orientation(orientation);
+    Ok(image)
+}
+
+fn describe(problem: impl Display) -> String {
+    problem.to_string()
+}
+
 #[cfg(test)]
 impl Photo {
     pub fn from_pixels(pixels: RgbaImage) -> Self {
@@ -159,6 +183,35 @@ mod tests {
     #[test]
     fn never_shrinks_a_side_to_nothing() {
         assert_eq!(fit_within((10_000, 1), (100, 100)), (100, 1));
+    }
+
+    fn scratch_path(name: &str) -> std::path::PathBuf {
+        std::env::temp_dir().join(format!(
+            "jare-engine-photo-test-{}-{name}",
+            std::process::id()
+        ))
+    }
+
+    #[test]
+    fn an_ordinary_tiff_still_opens_as_a_tiff() {
+        let path = scratch_path("plain.tiff");
+        RgbaImage::from_fn(8, 4, red_left_blue_right)
+            .save(&path)
+            .unwrap();
+        let photo = Photo::open(&path);
+        std::fs::remove_file(&path).unwrap();
+        let photo = photo.unwrap();
+        assert_eq!((photo.width_pixels(), photo.height_pixels()), (8, 4));
+        assert_eq!(photo.pixels.get_pixel(7, 0), &image::Rgba([0, 0, 255, 255]));
+    }
+
+    #[test]
+    fn a_file_that_is_no_image_and_no_raw_fails_with_a_description() {
+        let path = scratch_path("notes.txt");
+        std::fs::write(&path, "not a photo").unwrap();
+        let opened = Photo::open(&path);
+        std::fs::remove_file(&path).unwrap();
+        assert!(opened.is_err_and(|description| !description.is_empty()));
     }
 
     fn red_left_blue_right(column: u32, _row: u32) -> image::Rgba<u8> {
