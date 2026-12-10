@@ -58,7 +58,9 @@ jobs:
       - name: Install Flatpak and flatpak-builder
         run: |
           sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends flatpak flatpak-builder
+          # flatpak-builder only recommends some tools it needs, such as elfutils,
+          # which strips debug symbols out of the engine into their own file.
+          sudo apt-get install --yes flatpak flatpak-builder elfutils
           # Ubuntu keeps unprivileged programs from creating the user namespaces
           # Flatpak's sandbox is made of.
           sudo sysctl --write kernel.apparmor_restrict_unprivileged_userns=0
