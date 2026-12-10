@@ -137,6 +137,10 @@ export const LibraryTile = GObject.registerClass({
         this.add_controller(longPress);
     }
 
+    showContextMenu() {
+        this.#popUpContextMenu(this.get_width() / 2, this.get_height() / 2);
+    }
+
     #popUpContextMenu(left, top) {
         const pointer = new Gdk.Rectangle({x: Math.round(left), y: Math.round(top), width: 1, height: 1});
         this.#contextMenu.pointingTo = pointer;

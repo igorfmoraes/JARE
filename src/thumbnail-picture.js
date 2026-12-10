@@ -1,10 +1,14 @@
+import Adw from 'gi://Adw';
+import Gdk from 'gi://Gdk';
 import GObject from 'gi://GObject';
 import Graphene from 'gi://Graphene';
 import Gsk from 'gi://Gsk';
 import Gtk from 'gi://Gtk';
 
 const cornerRadiusPixels = 6;
-const outlineOpacity = 0.12;
+const outlineOpacity = 0.1;
+const lightThemeOutline = new Gdk.RGBA({red: 0, green: 0, blue: 0, alpha: outlineOpacity});
+const darkThemeOutline = new Gdk.RGBA({red: 1, green: 1, blue: 1, alpha: outlineOpacity});
 
 /**
  * A picture of a photo, as large as fits its square, with rounded corners and
@@ -18,6 +22,13 @@ export const ThumbnailPicture = GObject.registerClass({
     CssName: 'thumbnail-picture',
 }, class ThumbnailPicture extends Gtk.Widget {
     #texture = null;
+
+    constructor(properties) {
+        super(properties);
+        const styleManager = Adw.StyleManager.get_default();
+        const darkHandlerId = styleManager.connect('notify::dark', () => this.queue_draw());
+        this.connect('destroy', () => styleManager.disconnect(darkHandlerId));
+    }
 
     /** @returns {Gdk.Texture|null} the picture shown, or null for none */
     get texture() {
@@ -38,8 +49,7 @@ export const ThumbnailPicture = GObject.registerClass({
         snapshot.push_rounded_clip(outline);
         snapshot.append_scaled_texture(this.#texture, Gsk.ScalingFilter.TRILINEAR, outline.bounds);
         snapshot.pop();
-        const color = this.get_color();
-        color.alpha = outlineOpacity;
+        const color = Adw.StyleManager.get_default().dark ? darkThemeOutline : lightThemeOutline;
         snapshot.append_border(outline, [1, 1, 1, 1], [color, color, color, color]);
     }
 

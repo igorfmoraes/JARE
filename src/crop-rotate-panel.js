@@ -43,8 +43,8 @@ export const CropRotatePanel = GObject.registerClass({
         this.append(new Gtk.Button({
             label: _('_Reset'),
             useUnderline: true,
-            actionName: 'crop.reset',
-            tooltipText: _('Undo every flip, turn, straightening and crop'),
+            actionName: 'win.reset-geometry',
+            tooltipText: _('Reset Crop and Rotation'),
             halign: Gtk.Align.START,
             cssClasses: ['flat'],
         }));
@@ -59,7 +59,6 @@ export const CropRotatePanel = GObject.registerClass({
         this.#addAction('rotate-left', () => geometry.rotateCounterclockwise());
         this.#addAction('rotate-right', () => geometry.rotateClockwise());
         this.#addAction('toggle-orientation', () => geometry.toggleOrientation());
-        this.#addAction('reset', () => geometry.resetChanges());
         const aspectRatioAction = new Gio.SimpleAction({
             name: 'aspect-ratio',
             parameterType: new GLib.VariantType('s'),
@@ -77,17 +76,17 @@ export const CropRotatePanel = GObject.registerClass({
     }
 
     #createTransformButtons() {
-        const grid = new Gtk.Grid({rowSpacing: 6, columnSpacing: 6, columnHomogeneous: true});
-        const buttons = [
-            {action: 'flip-horizontally', iconName: 'view-mirror-symbolic', label: _('Flip H'), tooltip: _('Flip Horizontally')},
-            {action: 'flip-vertically', iconName: 'view-mirror-vertical-symbolic', label: _('Flip V'), tooltip: _('Flip Vertically')},
-            {action: 'rotate-left', iconName: 'object-rotate-left-symbolic', label: _('Left'), tooltip: _('Rotate Left')},
-            {action: 'rotate-right', iconName: 'object-rotate-right-symbolic', label: _('Right'), tooltip: _('Rotate Right')},
+        const buttons = new Gtk.Box({orientation: Gtk.Orientation.VERTICAL, spacing: 2});
+        const transforms = [
+            {action: 'flip-horizontally', iconName: 'view-mirror-symbolic', label: _('Flip Horizontally')},
+            {action: 'flip-vertically', iconName: 'view-mirror-vertical-symbolic', label: _('Flip Vertically')},
+            {action: 'rotate-left', iconName: 'object-rotate-left-symbolic', label: _('Rotate Left')},
+            {action: 'rotate-right', iconName: 'object-rotate-right-symbolic', label: _('Rotate Right')},
         ];
-        buttons.forEach((button, index) => {
-            grid.attach(createTransformButton(button), index % 2, Math.floor(index / 2), 1, 1);
-        });
-        return grid;
+        for (const transform of transforms) {
+            buttons.append(createTransformButton(transform));
+        }
+        return buttons;
     }
 
     #createAspectRatioControls() {
@@ -121,11 +120,10 @@ export const CropRotatePanel = GObject.registerClass({
     }
 });
 
-function createTransformButton({action, iconName, label, tooltip}) {
+function createTransformButton({action, iconName, label}) {
     return new Gtk.Button({
         actionName: `crop.${action}`,
         child: new Adw.ButtonContent({iconName, label, halign: Gtk.Align.START}),
-        tooltipText: tooltip,
         cssClasses: ['flat'],
     });
 }

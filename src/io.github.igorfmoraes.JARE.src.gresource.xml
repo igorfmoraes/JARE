@@ -24,6 +24,8 @@
     <file>crop-frame.js</file>
     <file>crop-rotate-panel.js</file>
     <file>show-original-button.js</file>
+    <file>arrow-keys.js</file>
+    <file>sidebar-button-content.js</file>
     <file>saved-edits.js</file>
     <file>export-formats.js</file>
     <file>photo-exporter.js</file>

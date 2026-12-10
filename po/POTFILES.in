@@ -3,13 +3,16 @@ data/io.github.igorfmoraes.JARE.gschema.xml
 data/io.github.igorfmoraes.JARE.metainfo.xml.in
 src/adjustment-categories.js
 src/adjustment-definitions.js
+src/adjustment-row.js
 src/application.js
 src/aspect-ratios.js
+src/crop-frame.js
 src/crop-rotate-panel.js
-src/image-file-types.js
 src/export-dialog.js
 src/export-formats.js
+src/image-file-types.js
 src/library-tile.js
+src/photo-view.js
 src/show-original-button.js
 src/window.js
 src/window.ui

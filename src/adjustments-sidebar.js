@@ -1,4 +1,3 @@
-import Adw from 'gi://Adw';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
@@ -9,6 +8,7 @@ import {adjustmentPanels} from './adjustment-definitions.js';
 import {AdjustmentRow} from './adjustment-row.js';
 import {CropRotatePanel} from './crop-rotate-panel.js';
 import {ShowOriginalButton} from './show-original-button.js';
+import {SidebarButtonContent} from './sidebar-button-content.js';
 
 const panelWidthLogicalPixels = 240;
 const categoryListWidthLogicalPixels = 200;
@@ -33,6 +33,9 @@ export const AdjustmentsSidebar = GObject.registerClass({
         'open-category': GObject.ParamSpec.string(
             'open-category', null, 'The name of the open category, or an empty string',
             GObject.ParamFlags.READABLE, ''),
+        'compact': GObject.ParamSpec.boolean(
+            'compact', null, 'Whether the categories show only their icons, for narrow windows',
+            GObject.ParamFlags.READWRITE, false),
     },
 }, class AdjustmentsSidebar extends Gtk.Box {
     #panels = new Gtk.Stack({transitionType: Gtk.StackTransitionType.CROSSFADE, widthRequest: panelWidthLogicalPixels});
@@ -40,6 +43,10 @@ export const AdjustmentsSidebar = GObject.registerClass({
     #adjustmentValues;
     #imageGeometry;
     #showAction;
+    #categoryList;
+    #categoryButtons = [];
+    #showOriginalButton = new ShowOriginalButton();
+    #isCompact = false;
 
     /**
      * @param {object} properties - the box's GObject properties, plus:
@@ -56,6 +63,26 @@ export const AdjustmentsSidebar = GObject.registerClass({
         this.append(this.#panelRevealer);
         this.append(this.#createCategoryList());
         this.#addShowAction();
+    }
+
+    /** @returns {boolean} whether the categories show only their icons */
+    get compact() {
+        return this.#isCompact;
+    }
+
+    /** @param {boolean} isCompact - true to show only icons, with the names in tooltips */
+    set compact(isCompact) {
+        if (isCompact === this.#isCompact) {
+            return;
+        }
+        this.#isCompact = isCompact;
+        this.#categoryList.widthRequest = isCompact ? -1 : categoryListWidthLogicalPixels;
+        for (const {button, title} of this.#categoryButtons) {
+            button.child.compact = isCompact;
+            button.tooltipText = isCompact ? title : null;
+        }
+        this.#showOriginalButton.compact = isCompact;
+        this.notify('compact');
     }
 
     /** @returns {string} the name of the open category, or an empty string */
@@ -124,7 +151,7 @@ export const AdjustmentsSidebar = GObject.registerClass({
     }
 
     #createCategoryList() {
-        const categoryList = new Gtk.Box({
+        const categoryList = this.#categoryList = new Gtk.Box({
             orientation: Gtk.Orientation.VERTICAL,
             spacing: 6,
             widthRequest: categoryListWidthLogicalPixels,
@@ -138,21 +165,20 @@ export const AdjustmentsSidebar = GObject.registerClass({
             categoryList.append(this.#createCategoryButton(category));
         }
         categoryList.append(new Gtk.Separator({orientation: Gtk.Orientation.HORIZONTAL, valign: Gtk.Align.END, vexpand: true}));
-        categoryList.append(new ShowOriginalButton());
+        categoryList.append(this.#showOriginalButton);
         return categoryList;
     }
 
     #createCategoryButton(category) {
-        return new Gtk.ToggleButton({
+        const button = new Gtk.ToggleButton({
             actionName: 'adjustments.show',
             actionTarget: new GLib.Variant('s', category.name),
-            child: new Adw.ButtonContent({
-                iconName: category.iconName,
-                label: category.title,
-                halign: Gtk.Align.START,
-            }),
+            child: new SidebarButtonContent({iconName: category.iconName, label: category.title}),
             cssClasses: ['flat'],
         });
+        button.update_property([Gtk.AccessibleProperty.LABEL], [category.title]);
+        this.#categoryButtons.push({button, title: category.title});
+        return button;
     }
 
     #addShowAction() {

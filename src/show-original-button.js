@@ -1,7 +1,8 @@
-import Adw from 'gi://Adw';
 import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
 import Gtk from 'gi://Gtk';
+
+import {SidebarButtonContent} from './sidebar-button-content.js';
 
 /** Presses longer than this are a hold, which shows the original only until release. */
 const holdMicroseconds = 250 * 1000;
@@ -23,15 +24,18 @@ export const ShowOriginalButton = GObject.registerClass({
     constructor() {
         super({
             actionName,
-            child: new Adw.ButtonContent({
-                iconName: 'view-reveal-symbolic',
-                label: _('Show Original'),
-                halign: Gtk.Align.START,
-            }),
-            tooltipText: _('Click to switch, or hold to peek (\\)'),
+            child: new SidebarButtonContent({iconName: 'view-reveal-symbolic', label: _('Show Original')}),
+            tooltipText: _('Show Original (\\)'),
             cssClasses: ['flat'],
         });
+        this.update_property([Gtk.AccessibleProperty.LABEL, Gtk.AccessibleProperty.DESCRIPTION],
+            [_('Show Original'), _('Click to switch between the original and the edits, or hold to look at the original.')]);
         this.#handlePressesItself();
+    }
+
+    /** @param {boolean} isCompact - true to show only the icon, as in a narrow window */
+    set compact(isCompact) {
+        this.child.compact = isCompact;
     }
 
     #handlePressesItself() {

@@ -5,6 +5,7 @@ import Graphene from 'gi://Graphene';
 import Gsk from 'gi://Gsk';
 import Gtk from 'gi://Gtk';
 
+import {arrowDirection} from './arrow-keys.js';
 import {Viewport} from './viewport.js';
 
 const detailDelayMilliseconds = 120;
@@ -22,7 +23,8 @@ const seamAvoidanceDevicePixels = 0.013;
  * and drawn on top. From 200% up, pixels are drawn as sharp squares.
  *
  * Gestures: Ctrl + scroll or pinch to zoom, scroll or drag to pan, double-click
- * to switch between fitting the image and 100%.
+ * to switch between fitting the image and 100%. From the keyboard, Tab to the
+ * view and pan a zoomed image with the arrow keys.
  *
  * Signals:
  * - `view-changed`: the image moved or was resized on screen; see `imageRectangle`.
@@ -54,7 +56,18 @@ export const PhotoView = GObject.registerClass({
      *   session whose image is shown
      */
     constructor({editingSession, ...properties}) {
-        super({hexpand: true, vexpand: true, overflow: Gtk.Overflow.HIDDEN, ...properties});
+        super({
+            hexpand: true,
+            vexpand: true,
+            overflow: Gtk.Overflow.HIDDEN,
+            focusable: true,
+            focusOnClick: false,
+            accessibleRole: Gtk.AccessibleRole.IMG,
+            cssClasses: ['photo-view'],
+            ...properties,
+        });
+        this.update_property([Gtk.AccessibleProperty.LABEL, Gtk.AccessibleProperty.DESCRIPTION],
+            [_('Photo'), _('When zoomed in, arrow keys move around the photo.')]);
         this.#editingSession = editingSession;
         this.#editingSession.connect('image-opened', () => {
             this.#preview = null;
@@ -248,6 +261,21 @@ export const PhotoView = GObject.registerClass({
         this.#addPinchZoom();
         this.#addDragging();
         this.#addDoubleClick();
+        this.#addKeyboardPanning();
+    }
+
+    #addKeyboardPanning() {
+        const keys = new Gtk.EventControllerKey();
+        keys.connect('key-pressed', (_controller, keyValue) => {
+            const direction = arrowDirection(keyValue);
+            if (direction === null || this.#viewport.isFitting) {
+                return Gdk.EVENT_PROPAGATE;
+            }
+            const stepLogicalPixels = wheelPanLogicalPixelsPerStep;
+            this.#changeView(() => this.#viewport.panBy(-direction.horizontal * stepLogicalPixels, -direction.vertical * stepLogicalPixels));
+            return Gdk.EVENT_STOP;
+        });
+        this.add_controller(keys);
     }
 
     #trackPointer() {

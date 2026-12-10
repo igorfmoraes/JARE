@@ -33,11 +33,13 @@ export const Window = GObject.registerClass({
     GTypeName: 'JareWindow',
     Template: 'resource:///io/github/igorfmoraes/JARE/window.ui',
     InternalChildren: [
-        'toast_overlay', 'header_bar', 'window_title', 'back_button', 'open_button', 'export_button', 'pages', 'empty_state', 'library_area',
+        'toast_overlay', 'header_bar', 'window_title', 'original_badge', 'back_button', 'open_button', 'export_button', 'pages', 'empty_state', 'library_area',
         'editor', 'photo_area', 'loading_spinner', 'zoom_controls', 'zoom_level',
     ],
 }, class Window extends Adw.ApplicationWindow {
     #editingSession;
+    #adjustmentValues;
+    #imageGeometry;
     #library;
     #editStore;
     #editAutosaver;
@@ -71,6 +73,8 @@ export const Window = GObject.registerClass({
         this.#settings = settings;
         this.#photoExporter = photoExporter;
         this.#editingSession = editingSession;
+        this.#adjustmentValues = adjustmentValues;
+        this.#imageGeometry = imageGeometry;
         this.#library = library;
         this.#editStore = editStore;
         this.#editAutosaver = editAutosaver;
@@ -90,12 +94,20 @@ export const Window = GObject.registerClass({
         this.#addOpenAction();
         this.#addLibraryActions();
         this.add_action(new Gio.PropertyAction({name: 'show-original', object: editingSession, propertyName: 'shows-original'}));
+        editingSession.bind_property('shows-original', this._original_badge, 'visible', GObject.BindingFlags.SYNC_CREATE);
         this.#addZoomActions();
         this.#acceptDroppedFiles(this._empty_state);
         this.#acceptDroppedFiles(this._library_area);
         this.#acceptDroppedFiles(this._photo_area);
         this.#showLibrary();
         this.#showOnlyCloseButton();
+        this.#compactSidebarWhenNarrow();
+    }
+
+    #compactSidebarWhenNarrow() {
+        const narrow = new Adw.Breakpoint({condition: Adw.BreakpointCondition.parse('max-width: 860sp')});
+        narrow.add_setter(this.#sidebar, 'compact', true);
+        this.add_breakpoint(narrow);
     }
 
     #showOnlyCloseButton() {
@@ -144,7 +156,7 @@ export const Window = GObject.registerClass({
         } catch (openError) {
             logError(openError, `Could not open ${image.get_uri()}`);
             this._loading_spinner.visible = false;
-            this.#showToast(_('Could not open “%s”').format(image.get_basename()));
+            this.#showToast(_('Could not open “%s”. Check that the file still exists and is a JPEG, PNG, TIFF or WebP image.').format(image.get_basename()));
             this.#showLibrary();
         }
     }
@@ -193,12 +205,27 @@ export const Window = GObject.registerClass({
         const removeAction = new Gio.SimpleAction({name: 'remove-photo', parameterType: new GLib.VariantType('s')});
         removeAction.connect('activate', (_action, uri) => this.#removePhoto(Gio.File.new_for_uri(uri.unpack())));
         this.add_action(removeAction);
+        const resetGeometryAction = new Gio.SimpleAction({name: 'reset-geometry'});
+        resetGeometryAction.connect('activate', () => this.#resetGeometry());
+        this.add_action(resetGeometryAction);
         const exportAction = new Gio.SimpleAction({name: 'export', enabled: false});
         exportAction.connect('activate', () => this.#export(this.#editedFile));
         this.add_action(exportAction);
         const exportPhotoAction = new Gio.SimpleAction({name: 'export-photo', parameterType: new GLib.VariantType('s')});
         exportPhotoAction.connect('activate', (_action, uri) => this.#export(Gio.File.new_for_uri(uri.unpack())));
         this.add_action(exportPhotoAction);
+    }
+
+    #resetGeometry() {
+        const previousGeometry = this.#imageGeometry.toSaved();
+        const previousStraightenDegrees = this.#adjustmentValues.get('straighten');
+        this.#imageGeometry.resetChanges();
+        const toast = new Adw.Toast({title: _('Crop and rotation reset'), buttonLabel: _('_Undo'), useMarkup: false});
+        toast.connect('button-clicked', () => {
+            this.#adjustmentValues.set('straighten', previousStraightenDegrees);
+            this.#imageGeometry.restore(previousGeometry);
+        });
+        this._toast_overlay.add_toast(toast);
     }
 
     #export(photoFile) {

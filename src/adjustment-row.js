@@ -1,13 +1,16 @@
+import Gdk from 'gi://Gdk';
 import GObject from 'gi://GObject';
 import Gtk from 'gi://Gtk';
 
 import {formatAdjustmentValue} from './adjustment-definitions.js';
 
 const pageStepsPerStep = 10;
+const resetKeys = new Set([Gdk.KEY_BackSpace, Gdk.KEY_Delete, Gdk.KEY_KP_Delete]);
 
 /**
  * One adjustment: its title and current value on one line, the slider below.
- * Double-clicking anywhere on the row puts the adjustment back to its default.
+ * Double-clicking anywhere on the row, or pressing Backspace or Delete on the
+ * slider, puts the adjustment back to its default.
  *
  * The row shows and changes a value kept in an `AdjustmentValues`, so a change
  * made anywhere else, such as resetting every adjustment, shows up here too.
@@ -62,7 +65,8 @@ export const AdjustmentRow = GObject.registerClass({
             drawValue: false,
             hexpand: true,
         });
-        scale.update_property([Gtk.AccessibleProperty.LABEL], [definition.title]);
+        scale.update_property([Gtk.AccessibleProperty.LABEL, Gtk.AccessibleProperty.DESCRIPTION],
+            [definition.title, _('Double-click or press Backspace to reset')]);
         return scale;
     }
 
@@ -95,5 +99,14 @@ export const AdjustmentRow = GObject.registerClass({
             }
         });
         this.add_controller(clicking);
+        const keys = new Gtk.EventControllerKey();
+        keys.connect('key-pressed', (_controller, keyValue) => {
+            if (!resetKeys.has(keyValue)) {
+                return Gdk.EVENT_PROPAGATE;
+            }
+            this.#adjustmentValues.reset(this.#definition.name);
+            return Gdk.EVENT_STOP;
+        });
+        this.#scale.add_controller(keys);
     }
 });

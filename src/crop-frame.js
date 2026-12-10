@@ -3,9 +3,12 @@ import GObject from 'gi://GObject';
 import Graphene from 'gi://Graphene';
 import Gtk from 'gi://Gtk';
 
+import {arrowDirection} from './arrow-keys.js';
 import {cropHandles, moveCrop, resizeCrop} from './crop-rectangle.js';
 
 const handleReachLogicalPixels = 12;
+/** How far one arrow key press moves or resizes the crop, as a fraction of the image's longer side. */
+const keyboardStepFraction = 0.01;
 const cornerLengthLogicalPixels = 18;
 const cornerThicknessLogicalPixels = 3;
 const lineThicknessLogicalPixels = 1;
@@ -31,6 +34,9 @@ const handleCursorNames = Object.freeze({
  * Drag a corner or a side to resize the crop, or inside it to move it. When a
  * crop shape is chosen, resizing keeps it. The frame sits on top of a
  * `PhotoView` of the same size and follows where it draws the image.
+ *
+ * From the keyboard, Tab to the frame: the arrow keys move the crop, and with
+ * Shift they resize it from its bottom-right corner.
  */
 export const CropFrame = GObject.registerClass({
     GTypeName: 'JareCropFrame',
@@ -45,13 +51,24 @@ export const CropFrame = GObject.registerClass({
      * @param {import('./image-geometry.js').ImageGeometry} properties.imageGeometry - the crop to show and change
      */
     constructor({photoView, imageGeometry, ...properties}) {
-        super({hexpand: true, vexpand: true, ...properties});
+        super({
+            hexpand: true,
+            vexpand: true,
+            focusable: true,
+            focusOnClick: false,
+            accessibleRole: Gtk.AccessibleRole.GROUP,
+            cssClasses: ['crop-frame'],
+            ...properties,
+        });
+        this.update_property([Gtk.AccessibleProperty.LABEL, Gtk.AccessibleProperty.DESCRIPTION],
+            [_('Crop'), _('Arrow keys move the crop. Shift and arrow keys resize it.')]);
         this.#photoView = photoView;
         this.#imageGeometry = imageGeometry;
         this.#photoView.connect('view-changed', () => this.queue_draw());
         this.#imageGeometry.connect('changed', () => this.queue_draw());
         this.#addDragging();
         this.#addCursorTracking();
+        this.#addKeyboardEditing();
     }
 
     vfunc_snapshot(snapshot) {
@@ -201,6 +218,33 @@ export const CropFrame = GObject.registerClass({
         this.#imageGeometry.cropPixels = resizeCrop({crop, handle, pointer, widthToHeight, imageSize});
     }
 
+    #addKeyboardEditing() {
+        const keys = new Gtk.EventControllerKey();
+        keys.connect('key-pressed', (_controller, keyValue, _keyCode, modifiers) => {
+            const direction = arrowDirection(keyValue);
+            if (direction === null || this.#photoView.imageRectangle === null) {
+                return Gdk.EVENT_PROPAGATE;
+            }
+            this.#nudgeCrop(direction, {isResizing: (modifiers & Gdk.ModifierType.SHIFT_MASK) !== 0});
+            return Gdk.EVENT_STOP;
+        });
+        this.add_controller(keys);
+    }
+
+    #nudgeCrop({horizontal, vertical}, {isResizing}) {
+        const imageSize = this.#imageGeometry.turnedSize;
+        const stepPixels = Math.max(imageSize.widthPixels, imageSize.heightPixels) * keyboardStepFraction;
+        const crop = this.#imageGeometry.cropPixels;
+        if (!isResizing) {
+            this.#imageGeometry.cropPixels = moveCrop(crop, {left: horizontal * stepPixels, top: vertical * stepPixels}, imageSize);
+            return;
+        }
+        const widthToHeight = this.#imageGeometry.widthToHeight;
+        const growth = keyboardGrowth({horizontal, vertical}, stepPixels, widthToHeight);
+        const pointer = {left: crop.left + crop.width + growth.width, top: crop.top + crop.height + growth.height};
+        this.#imageGeometry.cropPixels = resizeCrop({crop, handle: 'bottom-right', pointer, widthToHeight, imageSize});
+    }
+
     #addCursorTracking() {
         const motion = new Gtk.EventControllerMotion();
         motion.connect('motion', (_controller, left, top) => {
@@ -211,6 +255,22 @@ export const CropFrame = GObject.registerClass({
         this.add_controller(motion);
     }
 });
+
+/**
+ * How far one arrow key with Shift moves the crop's bottom-right corner. With
+ * a crop shape, the corner moves along the shape's diagonal: moving it along
+ * one side only would leave the other side to decide the size, undoing the key.
+ *
+ * @returns {{width: number, height: number}} the change, in image pixels
+ */
+function keyboardGrowth({horizontal, vertical}, stepPixels, widthToHeight) {
+    if (widthToHeight === null) {
+        return {width: horizontal * stepPixels, height: vertical * stepPixels};
+    }
+    const direction = horizontal + vertical;
+    const width = horizontal === 0 ? direction * stepPixels * widthToHeight : direction * stepPixels;
+    return {width, height: width / widthToHeight};
+}
 
 /**
  * @returns {number|null} −1 near the start side, +1 near the end side, 0 in

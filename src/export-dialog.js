@@ -150,7 +150,7 @@ export const ExportDialog = GObject.registerClass({
             return;
         }
         logError(exportError, `Could not export ${this.#photoFile.get_uri()}`);
-        this.#toastOverlay.add_toast(new Adw.Toast({title: _('Could not save “%s”').format(outputFile.get_basename())}));
+        this.#toastOverlay.add_toast(new Adw.Toast({title: _('Could not save “%s”. Choose another folder and try again.').format(outputFile.get_basename())}));
     }
 
     #showBusy(isBusy) {

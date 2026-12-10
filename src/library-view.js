@@ -14,7 +14,7 @@ const mostColumns = 12;
  * at the top left.
  *
  * A click, or Enter, opens a photo. Delete removes the selected photo, as the
- * context menu of a tile does.
+ * context menu of a tile does; Shift+F10 or the Menu key opens that menu.
  *
  * Signals:
  * - `photo-activated` (file): the user asked to edit this photo.
@@ -26,6 +26,7 @@ export const LibraryView = GObject.registerClass({
     #photos;
     #selection;
     #grid;
+    #tilesByPhoto = new Map();
 
     /**
      * @param {object} dependencies - what the view shows
@@ -38,13 +39,13 @@ export const LibraryView = GObject.registerClass({
         this.#selection = new Gtk.SingleSelection({model: this.#photos, autoselect: false, canUnselect: true});
         this.#grid = new Gtk.GridView({
             model: this.#selection,
-            factory: createTileFactory(thumbnailRenderer),
+            factory: createTileFactory(thumbnailRenderer, this.#tilesByPhoto),
             singleClickActivate: true,
             maxColumns: mostColumns,
             cssClasses: ['library-grid'],
         });
         this.#grid.connect('activate', (_grid, position) => this.emit('photo-activated', this.#photos.get_item(position).file));
-        this.#removeSelectedOnDelete();
+        this.#handleKeysForSelected();
         this.child = new Gtk.ScrolledWindow({hscrollbarPolicy: Gtk.PolicyType.NEVER, child: this.#grid});
     }
 
@@ -52,24 +53,37 @@ export const LibraryView = GObject.registerClass({
     showStart() {
         if (this.#photos.get_n_items() > 0) {
             this.#grid.scroll_to(0, Gtk.ListScrollFlags.FOCUS, null);
+            this.#selection.unselect_all();
         }
     }
 
-    #removeSelectedOnDelete() {
+    #handleKeysForSelected() {
         const keys = new Gtk.EventControllerKey();
-        keys.connect('key-pressed', (_controller, keyValue) => {
+        keys.connect('key-pressed', (_controller, keyValue, _keyCode, modifiers) => {
             const photo = this.#selection.selectedItem;
-            if (keyValue !== Gdk.KEY_Delete || photo === null) {
+            if (photo === null) {
                 return Gdk.EVENT_PROPAGATE;
             }
-            this.activate_action('win.remove-photo', new GLib.Variant('s', photo.file.get_uri()));
-            return Gdk.EVENT_STOP;
+            if (keyValue === Gdk.KEY_Delete || keyValue === Gdk.KEY_KP_Delete) {
+                this.activate_action('win.remove-photo', new GLib.Variant('s', photo.file.get_uri()));
+                return Gdk.EVENT_STOP;
+            }
+            if (isMenuKey(keyValue, modifiers)) {
+                this.#tilesByPhoto.get(photo)?.showContextMenu();
+                return Gdk.EVENT_STOP;
+            }
+            return Gdk.EVENT_PROPAGATE;
         });
         this.#grid.add_controller(keys);
     }
 });
 
-function createTileFactory(thumbnailRenderer) {
+function isMenuKey(keyValue, modifiers) {
+    const isShiftF10 = keyValue === Gdk.KEY_F10 && (modifiers & Gdk.ModifierType.SHIFT_MASK) !== 0;
+    return keyValue === Gdk.KEY_Menu || isShiftF10;
+}
+
+function createTileFactory(thumbnailRenderer, tilesByPhoto) {
     const factory = new Gtk.SignalListItemFactory();
     factory.connect('setup', (_factory, listItem) => {
         listItem.child = new LibraryTile({thumbnailRenderer});
@@ -77,7 +91,11 @@ function createTileFactory(thumbnailRenderer) {
     factory.connect('bind', (_factory, listItem) => {
         listItem.child.bind(listItem.item);
         listItem.accessibleLabel = listItem.item.file.get_basename();
+        tilesByPhoto.set(listItem.item, listItem.child);
     });
-    factory.connect('unbind', (_factory, listItem) => listItem.child.unbind());
+    factory.connect('unbind', (_factory, listItem) => {
+        tilesByPhoto.delete(listItem.item);
+        listItem.child.unbind();
+    });
     return factory;
 }

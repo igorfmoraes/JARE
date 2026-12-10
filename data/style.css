@@ -28,9 +28,21 @@
 
 .library-grid > child {
   padding: 12px;
-  border-radius: 12px;
+  border-radius: 18px;
 }
 
 .library-tile .caption {
   opacity: 0.7;
+}
+
+.photo-view:focus-visible,
+.crop-frame:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent-color) 50%, transparent);
+  outline-offset: -2px;
+}
+
+.original-badge {
+  padding: 6px 14px;
+  border-radius: 999px;
+  font-weight: bold;
 }
