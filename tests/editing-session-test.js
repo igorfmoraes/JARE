@@ -13,6 +13,7 @@ import {PreviewFrames} from '../src/preview-frames.js';
 import {OriginalFileError, PhotoExporter} from '../src/photo-exporter.js';
 import {LibraryPhoto} from '../src/library.js';
 import {parseSavedEdits} from '../src/saved-edits.js';
+import {ThumbnailCache} from '../src/thumbnail-cache.js';
 import {ThumbnailRenderer} from '../src/thumbnail-renderer.js';
 import {assert, expectRejection, runTestsAndExit, test, waitForSignal} from './harness.js';
 
@@ -34,11 +35,15 @@ function createImage(name, widthPixels, heightPixels, color) {
     return Gio.File.new_for_path(path);
 }
 
-function removeImageDirectory() {
-    const directory = Gio.File.new_for_path(imageDirectoryPath);
-    const images = directory.enumerate_children('standard::name', Gio.FileQueryInfoFlags.NONE, null);
-    for (const imageInformation of images) {
-        directory.get_child(imageInformation.get_name()).delete(null);
+function removeImageDirectory(directory = Gio.File.new_for_path(imageDirectoryPath)) {
+    const children = directory.enumerate_children('standard::name,standard::type', Gio.FileQueryInfoFlags.NONE, null);
+    for (const information of children) {
+        const child = directory.get_child(information.get_name());
+        if (information.get_file_type() === Gio.FileType.DIRECTORY) {
+            removeImageDirectory(child);
+        } else {
+            child.delete(null);
+        }
     }
     directory.delete(null);
 }
@@ -285,7 +290,8 @@ test('an export never writes over the original', () => withSession(async ({engin
 test('thumbnails show saved edits and are kept until the photo is edited again', () => withSession(async ({engine, previewFrames}) => {
     const file = createImage('grey-8x4.png', 8, 4, grey);
     const editStore = {load: () => parseSavedEdits('{"format": 1, "adjustments": {"exposure": 2}}')};
-    const renderer = new ThumbnailRenderer({engine, editStore, previewFrames});
+    const thumbnailCache = new ThumbnailCache({directoryPath: GLib.build_filenamev([imageDirectoryPath, 'thumbnails-1'])});
+    const renderer = new ThumbnailRenderer({engine, editStore, previewFrames, thumbnailCache});
     const libraryPhoto = new LibraryPhoto({file, editedMilliseconds: 0});
     const thumbnail = await renderer.render(libraryPhoto, 4);
     assert(thumbnail.get_width() === 4 && thumbnail.get_height() === 2, `the thumbnail is ${thumbnail.get_width()}×${thumbnail.get_height()}`);
@@ -293,6 +299,41 @@ test('thumbnails show saved edits and are kept until the photo is edited again',
     assert(await renderer.render(libraryPhoto, 4) === thumbnail, 'an unchanged photo was rendered again');
     libraryPhoto.markEdited();
     assert(await renderer.render(libraryPhoto, 4) !== thumbnail, 'an edited photo kept its old thumbnail');
+}));
+
+function countingEngine(engine) {
+    const counted = {renderCount: 0};
+    counted.request = message => {
+        counted.renderCount++;
+        return engine.request(message);
+    };
+    return counted;
+}
+
+test('thumbnails kept on disk are shown by later launches until the edits change', () => withSession(async ({engine, previewFrames}) => {
+    const file = createImage('grey-6x6.png', 6, 6, grey);
+    let savedEdits = '{"format": 1, "adjustments": {"exposure": 2}}';
+    const editStore = {load: () => parseSavedEdits(savedEdits)};
+    const cacheDirectoryPath = GLib.build_filenamev([imageDirectoryPath, 'thumbnails-2']);
+    const launch = () => {
+        const counted = countingEngine(engine);
+        const thumbnailCache = new ThumbnailCache({directoryPath: cacheDirectoryPath});
+        return {counted, renderer: new ThumbnailRenderer({engine: counted, editStore, previewFrames, thumbnailCache})};
+    };
+    const first = launch();
+    await first.renderer.render(new LibraryPhoto({file, editedMilliseconds: 0}), 3);
+    const second = launch();
+    const kept = await second.renderer.render(new LibraryPhoto({file, editedMilliseconds: 0}), 3);
+    assert(first.counted.renderCount === 1 && second.counted.renderCount === 0, `rendered ${second.counted.renderCount} times on the second launch`);
+    assert(kept.get_width() === 3 && firstPixel(kept)[0] > grey[0] + 20, `the kept picture is ${kept.get_width()} wide, ${firstPixel(kept)}`);
+    savedEdits = '{"format": 1, "adjustments": {"exposure": -2}}';
+    const third = launch();
+    const darker = await third.renderer.render(new LibraryPhoto({file, editedMilliseconds: 0}), 3);
+    assert(third.counted.renderCount === 1 && firstPixel(darker)[0] < grey[0], `new edits gave ${firstPixel(darker)}`);
+    const photoDirectory = Gio.File.new_for_path(cacheDirectoryPath).enumerate_children('standard::name', 0, null).next_file(null);
+    const keptFiles = [...Gio.File.new_for_path(cacheDirectoryPath).get_child(photoDirectory.get_name())
+        .enumerate_children('standard::name', 0, null)];
+    assert(keptFiles.length === 1, `${keptFiles.length} thumbnails are kept for one photo`);
 }));
 
 test('closing removes the preview directory', () => {

@@ -24,7 +24,11 @@ export const LibraryTile = GObject.registerClass({
     GTypeName: 'JareLibraryTile',
 }, class LibraryTile extends Gtk.Box {
     #thumbnailRenderer;
-    #picture = new ThumbnailPicture({widthRequest: tileSizePixels, heightRequest: tileSizePixels});
+    #picture = new ThumbnailPicture({
+        widthRequest: tileSizePixels,
+        heightRequest: tileSizePixels,
+        halign: Gtk.Align.CENTER,
+    });
     #placeholder = new Gtk.Image({pixelSize: placeholderSizePixels, cssClasses: ['dim-label']});
     #caption = new Gtk.Label({
         ellipsize: Pango.EllipsizeMode.MIDDLE,

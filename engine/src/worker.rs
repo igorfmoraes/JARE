@@ -14,8 +14,13 @@ use crate::developed_render::render_developed;
 use crate::export::encode;
 use crate::photo::Photo;
 use crate::protocol::{
-    Command, ExportRequest, Failure, PreviewRequest, Reply, Request, Response, ThumbnailRequest,
+    Command, ExportFormat, ExportRequest, Failure, PreviewRequest, Reply, Request, Response,
+    ThumbnailRequest,
 };
+
+/// Cached thumbnails are small and only shown in the library grid, so they can
+/// be compressed hard.
+const CACHED_THUMBNAIL_QUALITY_PERCENT: u8 = 85;
 use crate::responses::ResponseSink;
 use crate::scaled_previews::ScaledPreviews;
 
@@ -87,14 +92,42 @@ impl Worker {
             .photo
             .as_ref()
             .ok_or_else(|| Failure::new("No image is open"))?;
-        render_and_write(photo, &mut self.scaled_previews, request)
+        render_and_write(photo, &mut self.scaled_previews, request).map(|(reply, _)| reply)
     }
 }
 
-/// Decodes an image file without touching the open image.
+/// Decodes an image file without touching the open image, and keeps a copy of
+/// the thumbnail as a JPEG when asked to.
 fn render_thumbnail(request: &ThumbnailRequest) -> Result<Reply, Failure> {
     let photo = open_photo(&request.path)?;
-    render_and_write(&photo, &mut ScaledPreviews::default(), &request.preview)
+    let (reply, thumbnail) =
+        render_and_write(&photo, &mut ScaledPreviews::default(), &request.preview)?;
+    if let Some(cache_path) = &request.cache_path {
+        write_cached_thumbnail(cache_path, &thumbnail)?;
+    }
+    Ok(reply)
+}
+
+/// Writes next to `cache_path` first and then moves the file into place, so
+/// the interface never reads a half-written thumbnail.
+fn write_cached_thumbnail(cache_path: &Path, thumbnail: &RgbaImage) -> Result<(), Failure> {
+    let encoded = encode(
+        thumbnail,
+        ExportFormat::Jpeg,
+        CACHED_THUMBNAIL_QUALITY_PERCENT,
+    )
+    .map_err(|encode_error| {
+        Failure::new(format!("Could not encode the thumbnail: {encode_error}"))
+    })?;
+    let partial_path = cache_path.with_extension("partial");
+    fs::write(&partial_path, encoded)
+        .and_then(|()| fs::rename(&partial_path, cache_path))
+        .map_err(|write_error| {
+            Failure::new(format!(
+                "Could not write {}: {write_error}",
+                cache_path.display()
+            ))
+        })
 }
 
 /// Renders an image file at full size, or smaller, and writes it in the format asked for.
@@ -133,11 +166,12 @@ fn open_photo(path: &Path) -> Result<Photo, Failure> {
 }
 
 /// Renders `photo` as `request` asks, writes the pixels, and describes them.
+/// The pixels are returned too, for anything else to be done with them.
 fn render_and_write(
     photo: &Photo,
     scaled_previews: &mut ScaledPreviews,
     request: &PreviewRequest,
-) -> Result<Reply, Failure> {
+) -> Result<(Reply, RgbaImage), Failure> {
     if request.max_width_pixels == 0 || request.max_height_pixels == 0 {
         return Err(Failure::new(
             "The preview must be at least one pixel wide and tall",
@@ -147,13 +181,14 @@ fn render_and_write(
     write_frame(&request.output_path, &preview)?;
     let source_size = (photo.width_pixels(), photo.height_pixels());
     let (image_width_pixels, image_height_pixels) = request.geometry.output_size(source_size);
-    Ok(Reply::PreviewRendered {
+    let reply = Reply::PreviewRendered {
         width_pixels: preview.width(),
         height_pixels: preview.height(),
         stride_bytes: preview.width() * 4,
         image_width_pixels,
         image_height_pixels,
-    })
+    };
+    Ok((reply, preview))
 }
 
 fn write_frame(output_path: &Path, preview: &RgbaImage) -> Result<(), Failure> {
@@ -287,6 +322,7 @@ mod tests {
         let mut worker = Worker::default();
         let thumbnail = ThumbnailRequest {
             path: image_path.clone(),
+            cache_path: None,
             preview: PreviewRequest {
                 max_width_pixels: 5,
                 max_height_pixels: 5,
@@ -317,6 +353,39 @@ mod tests {
         assert!(
             matches!(preview.outcome, crate::protocol::Outcome::Error(_)),
             "no image should be open"
+        );
+    }
+
+    #[test]
+    fn a_thumbnail_can_be_kept_as_a_jpeg_file_too() {
+        let image_path = scratch_path("cached-source.png");
+        let frame_path = scratch_path("cached-thumbnail.rgba");
+        let cache_path = scratch_path("cached-thumbnail.jpg");
+        RgbaImage::from_pixel(10, 4, Rgba([100, 150, 200, 255]))
+            .save(&image_path)
+            .unwrap();
+        let thumbnail = ThumbnailRequest {
+            path: image_path.clone(),
+            cache_path: Some(cache_path.clone()),
+            preview: PreviewRequest {
+                max_width_pixels: 5,
+                max_height_pixels: 5,
+                output_path: frame_path.clone(),
+                ..PreviewRequest::default()
+            },
+        };
+
+        reply(Worker::default().handle(request(Command::RenderThumbnail(Box::new(thumbnail)))));
+        let cached = image::open(&cache_path).unwrap().into_rgb8();
+        for path in [image_path, frame_path, cache_path] {
+            fs::remove_file(path).unwrap();
+        }
+
+        assert_eq!(cached.dimensions(), (5, 2));
+        let pixel = cached.get_pixel(2, 1);
+        assert!(
+            pixel[0].abs_diff(100) <= 4 && pixel[2].abs_diff(200) <= 4,
+            "the cached copy differs: {pixel:?}"
         );
     }
 }

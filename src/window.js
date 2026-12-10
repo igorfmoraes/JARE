@@ -33,7 +33,7 @@ export const Window = GObject.registerClass({
     GTypeName: 'JareWindow',
     Template: 'resource:///io/github/igorfmoraes/JARE/window.ui',
     InternalChildren: [
-        'toast_overlay', 'window_title', 'back_button', 'open_button', 'export_button', 'pages', 'empty_state', 'library_area',
+        'toast_overlay', 'header_bar', 'window_title', 'back_button', 'open_button', 'export_button', 'pages', 'empty_state', 'library_area',
         'editor', 'photo_area', 'loading_spinner', 'zoom_controls', 'zoom_level',
     ],
 }, class Window extends Adw.ApplicationWindow {
@@ -95,6 +95,16 @@ export const Window = GObject.registerClass({
         this.#acceptDroppedFiles(this._library_area);
         this.#acceptDroppedFiles(this._photo_area);
         this.#showLibrary();
+        this.#showOnlyCloseButton();
+    }
+
+    #showOnlyCloseButton() {
+        const settings = Gtk.Settings.get_default();
+        const followLayout = () => {
+            this._header_bar.decorationLayout = withoutResizeButtons(settings.gtkDecorationLayout ?? '');
+        };
+        settings.connect('notify::gtk-decoration-layout', followLayout);
+        followLayout();
     }
 
     /**
@@ -305,3 +315,13 @@ export const Window = GObject.registerClass({
         this._toast_overlay.add_toast(new Adw.Toast({title}));
     }
 });
+
+/**
+ * @param {string} layout - a window button layout such as `icon:minimize,maximize,close`
+ * @returns {string} the same layout without the minimize and maximize buttons
+ */
+function withoutResizeButtons(layout) {
+    return layout.split(':')
+        .map(side => side.split(',').filter(button => button !== 'minimize' && button !== 'maximize').join(','))
+        .join(':');
+}

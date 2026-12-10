@@ -19,7 +19,7 @@
 //!               "crop": {"left": 0.1, "top": 0, "width": 0.8, "height": 0.75}}}
 //! {"id": 5, "command": "render_thumbnail", "path": "/home/me/other.jpg",
 //!  "max_width_pixels": 320, "max_height_pixels": 320, "output_path": "/tmp/jare-previews-1/frame-5.rgba",
-//!  "adjustments": {"exposure": 1}}
+//!  "cache_path": "/home/me/.cache/jare/thumbnails/ab12/cd34.jpg", "adjustments": {"exposure": 1}}
 //! {"id": 6, "command": "export_image", "path": "/home/me/photo.jpg",
 //!  "output_path": "/home/me/Pictures/photo-edited.jpg", "format": "jpeg", "quality_percent": 90,
 //!  "max_long_side_pixels": 2048, "adjustments": {"exposure": 0.5}}
@@ -118,6 +118,10 @@ fn default_quality_percent() -> u8 {
 pub struct ThumbnailRequest {
     /// The image file to render.
     pub path: PathBuf,
+    /// Where to also keep the thumbnail as a JPEG file, replaced when it
+    /// exists, so the library can show it again without rendering it.
+    #[serde(default)]
+    pub cache_path: Option<PathBuf>,
     /// How large to render it, where to write it, and the edits to apply.
     #[serde(flatten)]
     pub preview: PreviewRequest,

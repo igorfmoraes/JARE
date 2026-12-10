@@ -35,6 +35,7 @@
     <file>library-tile.js</file>
     <file>thumbnail-picture.js</file>
     <file>thumbnail-renderer.js</file>
+    <file>thumbnail-cache.js</file>
   </gresource>
   <gresource prefix="/io/github/igorfmoraes/JARE">
     <file>window.ui</file>

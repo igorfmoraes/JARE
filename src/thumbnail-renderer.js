@@ -1,3 +1,5 @@
+import Gio from 'gi://Gio';
+
 import {engineEdits} from './saved-edits.js';
 
 const keptThumbnailCount = 300;
@@ -5,6 +7,7 @@ const keptThumbnailCount = 300;
 /**
  * Renders small pictures of library photos with their saved edits, and keeps
  * the latest few hundred so scrolling back and forth renders nothing again.
+ * Every picture is also kept on disk, so the next launch shows it at once.
  *
  * The engine renders thumbnails on a thread of their own, so filling a large
  * library never slows down the photo being edited.
@@ -13,6 +16,7 @@ export class ThumbnailRenderer {
     #engine;
     #editStore;
     #previewFrames;
+    #thumbnailCache;
     #thumbnails = new Map();
 
     /**
@@ -21,11 +25,14 @@ export class ThumbnailRenderer {
      * @param {import('./edit-store.js').EditStore} dependencies.editStore - the saved edits of every photo
      * @param {import('./preview-frames.js').PreviewFrames} dependencies.previewFrames - where
      *   rendered pictures are exchanged
+     * @param {import('./thumbnail-cache.js').ThumbnailCache} dependencies.thumbnailCache - pictures
+     *   kept from earlier launches
      */
-    constructor({engine, editStore, previewFrames}) {
+    constructor({engine, editStore, previewFrames, thumbnailCache}) {
         this.#engine = engine;
         this.#editStore = editStore;
         this.#previewFrames = previewFrames;
+        this.#thumbnailCache = thumbnailCache;
     }
 
     /**
@@ -43,12 +50,15 @@ export class ThumbnailRenderer {
             return kept.texture;
         }
         const revision = photo.revision;
-        const texture = await this.#renderNow(photo.file, sizePixels);
+        const edits = engineEdits(this.#editStore.load(photo.file));
+        const fingerprint = this.#fingerprint(photo.file, edits, sizePixels);
+        const texture = this.#thumbnailCache.load(photo.file, fingerprint) ??
+            await this.#renderNow(photo.file, sizePixels, {edits, fingerprint});
         this.#keep(key, {revision, sizePixels, texture});
         return texture;
     }
 
-    async #renderNow(file, sizePixels) {
+    async #renderNow(file, sizePixels, {edits, fingerprint}) {
         const path = file.get_path();
         if (path === null) {
             throw new Error(`${file.get_uri()} is not a local file`);
@@ -57,12 +67,26 @@ export class ThumbnailRenderer {
         const frame = await this.#engine.request({
             command: 'render_thumbnail',
             path,
+            cache_path: this.#thumbnailCache.pathToWrite(file, fingerprint),
             max_width_pixels: sizePixels,
             max_height_pixels: sizePixels,
             output_path: framePath,
-            ...engineEdits(this.#editStore.load(file)),
+            ...edits,
         });
+        this.#thumbnailCache.forgetOthers(file, fingerprint);
         return this.#previewFrames.takeTexture(framePath, frame);
+    }
+
+    // A photo changed on disk, or edited in another way, needs a new picture,
+    // and a picture for a smaller screen will not do for a larger one.
+    #fingerprint(file, edits, sizePixels) {
+        const information = file.query_info('time::modified,standard::size', Gio.FileQueryInfoFlags.NONE, null);
+        return JSON.stringify({
+            modified: information.get_modification_date_time().to_unix_usec(),
+            sizeBytes: information.get_size(),
+            sizePixels,
+            edits,
+        });
     }
 
     #keep(key, thumbnail) {

@@ -15,6 +15,7 @@ import {ImageGeometry} from './image-geometry.js';
 import {Library} from './library.js';
 import {PhotoExporter} from './photo-exporter.js';
 import {PreviewFrames} from './preview-frames.js';
+import {ThumbnailCache} from './thumbnail-cache.js';
 import {ThumbnailRenderer} from './thumbnail-renderer.js';
 
 /**
@@ -22,6 +23,7 @@ import {ThumbnailRenderer} from './thumbnail-renderer.js';
  *
  * The library and the edits live in JARE's data directory: inside Flatpak,
  * `~/.var/app/io.github.igorfmoraes.JARE/data/io.github.igorfmoraes.JARE`.
+ * Thumbnails live in the cache directory beside it, and can be deleted freely.
  *
  * @param {string[]} commandLineArguments - the program name followed by its arguments
  * @returns {number} the process exit status
@@ -38,7 +40,8 @@ export function main(commandLineArguments) {
     library.load();
     const editingSession = new EditingSession({engine, previewFrames, adjustmentValues, imageGeometry});
     const editAutosaver = new EditAutosaver({adjustmentValues, imageGeometry, editStore, library});
-    const thumbnailRenderer = new ThumbnailRenderer({engine, editStore, previewFrames});
+    const thumbnailCache = new ThumbnailCache({directoryPath: GLib.build_filenamev([GLib.get_user_cache_dir(), pkg.name, 'thumbnails'])});
+    const thumbnailRenderer = new ThumbnailRenderer({engine, editStore, previewFrames, thumbnailCache});
     const photoExporter = new PhotoExporter({engine, editStore});
     const windowServices = {
         editingSession, adjustmentValues, imageGeometry, library, editStore, editAutosaver, thumbnailRenderer, settings, photoExporter,
