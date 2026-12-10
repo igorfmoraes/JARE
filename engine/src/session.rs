@@ -163,7 +163,7 @@ mod tests {
 
     #[test]
     fn ignores_blank_lines() {
-        assert!(serve_text("\n   \n").is_empty());
+        assert_eq!(serve_text("\n   \n"), Vec::<serde_json::Value>::new());
     }
 
     #[test]
