@@ -13,14 +13,19 @@ const pixelInspectionZoomFactor = 2;
 const scrollZoomMultiplierPerStep = 1.1;
 const wheelPanLogicalPixelsPerStep = 60;
 const seamAvoidanceDevicePixels = 0.013;
+// The graphics card shrinks a texture with a rough filter that turns fine
+// patterns, such as fabric or distant windows, into moiré; past this much
+// shrinking, the shown part is rendered again at the size it is shown.
+const roughShrinkFraction = 0.95;
 
 /**
  * Shows the photo being edited, and lets the user zoom and pan to check details.
  *
  * The whole-image preview is always drawn, scaled to the current zoom, so the
  * view reacts at once. Shortly after the view settles on a zoom where that
- * preview is too coarse, the visible region is rendered again at full detail
- * and drawn on top. From 200% up, pixels are drawn as sharp squares.
+ * preview is too coarse, or shrunk enough to shimmer, the visible region is
+ * rendered again at the size it is shown and drawn on top. From 200% up,
+ * pixels are drawn as sharp squares.
  *
  * Gestures: Ctrl + scroll or pinch to zoom, scroll or drag to pan, double-click
  * to switch between fitting the image and 100%. From the keyboard, Tab to the
@@ -193,11 +198,14 @@ export const PhotoView = GObject.registerClass({
     }
 
     #needsDetail() {
-        if (this.#preview === null || this.#viewport.isFitting) {
+        if (this.#preview === null) {
             return false;
         }
-        const previewWidthDevicePixels = this.#viewport.imageRectangle().width * this.get_scale_factor();
-        return previewWidthDevicePixels > this.#preview.get_width();
+        const shownWidthDevicePixels = this.#viewport.imageRectangle().width * this.get_scale_factor();
+        const textureWidthPixels = this.#preview.get_width();
+        const isEnlarged = shownWidthDevicePixels > textureWidthPixels;
+        const isShrunk = shownWidthDevicePixels < textureWidthPixels * roughShrinkFraction;
+        return isEnlarged || isShrunk;
     }
 
     #scheduleDetail() {
