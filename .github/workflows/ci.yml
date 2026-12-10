@@ -49,13 +49,36 @@ jobs:
 
   flatpak:
     name: Build the Flatpak and run every test
+    # Built on the runner rather than in Flathub's container: updating the
+    # runtimes baked into that image fails on some runners with "Invalid
+    # cross-device link" (flatpak/flatpak-github-actions#267).
     runs-on: ubuntu-latest
-    container:
-      image: ghcr.io/flathub-infra/flatpak-github-actions:gnome-51
-      options: --privileged
     steps:
       - uses: actions/checkout@v7
-      - uses: flathub-infra/flatpak-github-actions/flatpak-builder@master
+      - name: Install Flatpak and flatpak-builder
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends flatpak flatpak-builder
+          # Ubuntu keeps unprivileged programs from creating the user namespaces
+          # Flatpak's sandbox is made of.
+          sudo sysctl --write kernel.apparmor_restrict_unprivileged_userns=0
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+      - name: Restore the runtimes and the build cache
+        uses: actions/cache@v6
         with:
-          manifest-path: io.github.igorfmoraes.JARE.json
-          bundle: JARE.flatpak
+          path: |
+            ~/.local/share/flatpak
+            .flatpak-builder
+          key: flatpak-${{ hashFiles('io.github.igorfmoraes.JARE.json', 'build-aux/cargo-sources.json') }}
+          restore-keys: flatpak-
+      - name: Build and test
+        run: >
+          flatpak-builder --user --install-deps-from=flathub --disable-rofiles-fuse
+          --force-clean --repo=repo build-dir io.github.igorfmoraes.JARE.json
+      - name: Bundle
+        run: flatpak build-bundle repo JARE.flatpak io.github.igorfmoraes.JARE
+      - uses: actions/upload-artifact@v7
+        with:
+          name: JARE-x86_64
+          path: JARE.flatpak
+          if-no-files-found: error
